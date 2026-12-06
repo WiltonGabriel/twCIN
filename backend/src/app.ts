@@ -9,7 +9,7 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify, { LogController, type FastifyHttpOptions, type FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import type { EnvConfig } from "./config/env.js";
-import { openDatabase } from "./db/connection.js";
+import { closeDatabaseCleanly, openDatabase } from "./db/connection.js";
 import { runMigrations } from "./db/migrations/index.js";
 import { applyAdminPasswordReset, seedInitialData } from "./db/seed.js";
 import { registerAuditRoutes } from "./routes/audit.routes.js";
@@ -54,6 +54,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   runMigrations(db);
   seedInitialData(db, env);
   applyAdminPasswordReset(db, env);
+  db.prepare("DELETE FROM revoked_sessions WHERE expires_at < ?").run(new Date().toISOString());
 
   const serverOptions: FastifyHttpOptions<http.Server> = {
     logger: options.logger ?? false,
@@ -200,7 +201,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   }
 
   app.addHook("onClose", async () => {
-    db.close();
+    closeDatabaseCleanly(db, env.dbPath === ":memory:");
   });
 
   return { app, db };

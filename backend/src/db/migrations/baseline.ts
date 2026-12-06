@@ -231,5 +231,10 @@ export function applyBaselineSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_movements_due ON movements(due_at);
     CREATE INDEX IF NOT EXISTS idx_movements_department ON movements(department_sector_id, department_name);
     CREATE INDEX IF NOT EXISTS idx_movements_parent ON movements(parent_movement_id);
+    CREATE INDEX IF NOT EXISTS idx_movements_patrimony_lower ON movements(LOWER(patrimony));
+    CREATE INDEX IF NOT EXISTS idx_movements_origin_sector ON movements(origin_sector_id);
+    CREATE INDEX IF NOT EXISTS idx_movements_dest_sector ON movements(destination_sector_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_action_id ON audit_logs(action, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_user_id ON audit_logs(user_id, id DESC);
   `);
 }

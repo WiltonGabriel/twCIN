@@ -56,7 +56,7 @@ export function CalendarAgendaDocument({
       </div>
 
       {sorted.length === 0 ? (
-        <p className="text-xs text-slate-500">Nenhum evento neste período para o filtro selecionado.</p>
+        <p className="text-xs text-slate-600">Nenhum evento neste período para o filtro selecionado.</p>
       ) : (
         <div className="space-y-3">
           {Array.from(grouped.entries()).map(([dateKey, dayEvents]) => (
@@ -66,7 +66,7 @@ export function CalendarAgendaDocument({
               </h3>
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="text-left text-slate-500 border-b border-slate-200">
+                  <tr className="text-left text-slate-600 border-b border-slate-200">
                     <th scope="col" className="py-1 pr-2">Hora</th>
                     <th scope="col" className="py-1 pr-2">Código / Tipo</th>
                     <th scope="col" className="py-1 pr-2">Equipamento</th>
@@ -84,20 +84,20 @@ export function CalendarAgendaDocument({
                         <td className="py-1.5 pr-2 font-mono whitespace-nowrap">{formatTime(ev.iso)}</td>
                         <td className="py-1.5 pr-2 whitespace-nowrap">
                           <span className="font-mono font-semibold">{m.document_code}</span>
-                          <span className="block text-[11px] text-slate-500">{MOVEMENT_TYPE_LABELS[m.movement_type]}</span>
+                          <span className="block text-[11px] text-slate-600">{MOVEMENT_TYPE_LABELS[m.movement_type]}</span>
                         </td>
                         <td className="py-1.5 pr-2">
                           <strong>{m.equipment_name}</strong>
-                          {m.patrimony ? <span className="font-mono text-[11px] text-slate-500"> ({m.patrimony})</span> : null}
+                          {m.patrimony ? <span className="font-mono text-[11px] text-slate-600"> ({m.patrimony})</span> : null}
                           {m.reason ? <div className="text-[11px] text-slate-600">{m.reason}</div> : null}
                         </td>
                         <td className="py-1.5 pr-2">
                           <span>{sectorText}</span>
-                          {personText ? <div className="text-[11px] text-slate-500">{personText}</div> : null}
+                          {personText ? <div className="text-[11px] text-slate-600">{personText}</div> : null}
                         </td>
                         <td className="py-1.5">
                           <span>{KIND_LABELS[ev.kind]}</span>
-                          <span className="block text-[11px] text-slate-500">
+                          <span className="block text-[11px] text-slate-600">
                             {ev.isOverdue ? "EM ATRASO" : movementStatusLabel(m)}
                           </span>
                         </td>

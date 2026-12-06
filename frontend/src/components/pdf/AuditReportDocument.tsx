@@ -31,7 +31,7 @@ export function AuditReportDocument({
       </div>
 
       {items.length === 0 ? (
-        <p className="text-xs text-slate-500">Nenhum registro de auditoria exibido para este filtro.</p>
+        <p className="text-xs text-slate-600">Nenhum registro de auditoria exibido para este filtro.</p>
       ) : (
         <table className="w-full text-xs border-collapse">
           <thead>
@@ -50,7 +50,7 @@ export function AuditReportDocument({
                 <td className="py-1.5 pr-2 font-medium">{log.user_name}</td>
                 <td className="py-1.5 pr-2 whitespace-nowrap">
                   <span className="font-semibold">{log.action}</span>
-                  <span className="block text-[11px] text-slate-500">{log.entity}</span>
+                  <span className="block text-[11px] text-slate-600">{log.entity}</span>
                 </td>
                 <td className="py-1.5 pr-2">{log.summary}</td>
                 <td className="py-1.5 font-mono text-[11px] text-slate-600">{log.ip_address || "-"}</td>

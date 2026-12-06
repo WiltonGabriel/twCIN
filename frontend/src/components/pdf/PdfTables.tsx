@@ -81,7 +81,7 @@ export function EquipmentsReportTable({ items }: { items: CatalogEquipment[] }) 
 
 export function SectorDossierTable({ movements }: { movements: MovementItem[] }) {
   if (movements.length === 0) {
-    return <p className="text-xs text-slate-500">Nenhuma movimentação registrada para este setor no período.</p>;
+    return <p className="text-xs text-slate-600">Nenhuma movimentação registrada para este setor no período.</p>;
   }
   return (
     <table className="w-full text-xs border-collapse">

@@ -1923,7 +1923,7 @@ describe("twCIN API — fluxo operacional v2", () => {
       runMigrations(db);
 
       const versions = (db.prepare("SELECT version FROM schema_migrations ORDER BY version").all() as Array<{ version: number }>).map((r) => r.version);
-      assert.deepEqual(versions, [1, 2, 3, 4, 5, 6]);
+      assert.deepEqual(versions, [1, 2, 3, 4, 5, 6, 7]);
 
       const mov = db.prepare("SELECT movement_type, status FROM movements WHERE document_code = 'MOV-0050'").get() as {
         movement_type: string;
@@ -2260,6 +2260,123 @@ describe("twCIN API — fluxo operacional v2", () => {
     const entities = (auditDel.json().items as Array<{ entity: string }>).map((i) => i.entity);
     for (const expectedEntity of ["movement", "catalog_location", "catalog_sector", "catalog_category", "catalog_equipment", "user"]) {
       assert.ok(entities.includes(expectedEntity), `Esperava DELETE em audit_logs para ${expectedEntity}`);
+    }
+  });
+
+  it("garante código MOV-XXXX monotônico após DELETE, integridade referencial no restore e índices v7", async () => {
+    const built = await buildApp({
+      env: createTestEnv({ seedAdminUsername: undefined, seedAdminPassword: undefined }),
+      globalRateLimitMax: 1000
+    });
+    app = built.app;
+
+    const setupRes = await app.inject({
+      method: "POST",
+      url: "/api/auth/setup",
+      payload: { username: "admin", password: "AdminPassword123" }
+    });
+    assert.equal(setupRes.statusCode, 201);
+    const cookie = extractCookie(setupRes.headers["set-cookie"]);
+
+    // MOV-XXXX não reutiliza código excluído (monotônico via movement_code_seq)
+    const m1 = await app.inject({
+      method: "POST",
+      url: "/api/movements",
+      headers: authHeaders(cookie),
+      payload: { movement_type: "entrada", equipment_name: "Item A", reason: "Teste" }
+    });
+    assert.equal(m1.statusCode, 201);
+    const code1 = m1.json().item.document_code as string;
+    const id1 = m1.json().item.id as number;
+
+    const m2 = await app.inject({
+      method: "POST",
+      url: "/api/movements",
+      headers: authHeaders(cookie),
+      payload: { movement_type: "entrada", equipment_name: "Item B", reason: "Teste" }
+    });
+    assert.equal(m2.statusCode, 201);
+    const code2 = m2.json().item.document_code as string;
+    const id2 = m2.json().item.id as number;
+    assert.notEqual(code1, code2);
+
+    const del2 = await app.inject({ method: "DELETE", url: `/api/movements/${id2}`, headers: authHeaders(cookie) });
+    assert.equal(del2.statusCode, 200);
+
+    const m3 = await app.inject({
+      method: "POST",
+      url: "/api/movements",
+      headers: authHeaders(cookie),
+      payload: { movement_type: "entrada", equipment_name: "Item C", reason: "Teste" }
+    });
+    assert.equal(m3.statusCode, 201);
+    assert.notEqual(m3.json().item.document_code, code2, "Código MOV-XXXX excluído nunca deve ser reutilizado");
+    assert.ok(m3.json().item.document_code > code2);
+
+    // Encadeamento pai -> filho preservado no backup/restore com PRAGMA foreign_key_check
+    const child = await app.inject({
+      method: "POST",
+      url: "/api/movements",
+      headers: authHeaders(cookie),
+      payload: {
+        movement_type: "saida",
+        equipment_name: "Item A",
+        reason: "Encaminhamento",
+        parent_movement_id: id1
+      }
+    });
+    assert.equal(child.statusCode, 201);
+
+    const bkpRes = await app.inject({
+      method: "POST",
+      url: "/api/backup",
+      headers: authHeaders(cookie),
+      payload: { password: "AdminPassword123" }
+    });
+    assert.equal(bkpRes.statusCode, 200);
+    const bkpBase64 = Buffer.from(bkpRes.rawPayload).toString("base64");
+
+    const restoreRes = await app.inject({
+      method: "POST",
+      url: "/api/backup/restore",
+      headers: authHeaders(cookie),
+      payload: { password: "AdminPassword123", backup_base64: bkpBase64 }
+    });
+    assert.equal(restoreRes.statusCode, 200);
+
+    const fkErrors = built.db.prepare("PRAGMA foreign_key_check;").all();
+    assert.equal(fkErrors.length, 0);
+    const integrity = built.db.prepare("PRAGMA integrity_check;").get() as { integrity_check: string };
+    assert.equal(integrity.integrity_check, "ok");
+
+    // Unicidade case-insensitive no SQLite (setor)
+    const dupSector = await app.inject({
+      method: "POST",
+      url: "/api/catalogs/sectors",
+      headers: authHeaders(cookie),
+      payload: { name: "Informatica" }
+    });
+    assert.equal(dupSector.statusCode, 201);
+    assert.throws(() => {
+      const now = new Date().toISOString();
+      built.db
+        .prepare("INSERT INTO catalog_sectors (name, is_default, active, created_at, updated_at) VALUES (?, 0, 1, ?, ?)")
+        .run("INFORMATICA", now, now);
+    });
+
+    // Índices v7 criados
+    const idxRows = built.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all() as Array<{ name: string }>;
+    const idxNames = idxRows.map((r) => r.name);
+    for (const expectedIdx of [
+      "idx_audit_action_id",
+      "idx_audit_user_id",
+      "idx_movements_patrimony_lower",
+      "idx_users_username_nocase",
+      "idx_equip_patrimony_nocase"
+    ]) {
+      assert.ok(idxNames.includes(expectedIdx), `Índice ${expectedIdx} deve existir`);
     }
   });
 });

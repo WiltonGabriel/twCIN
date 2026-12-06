@@ -148,3 +148,73 @@ O **twCIN** usa **Node.js 24+**, **Fastify** e **SQLite em processo único (`nod
 
 - **Público ideal:** equipes internas de TI (~5 a 50 técnicos ativos, dezenas de milhares de registros de equipamentos/movimentações) e uso offline eventual com sincronização em lotes.
 - **Gargalo esperado sob alta carga:** operações simultâneas de escrita intensiva (centenas de requisições `POST`/`PATCH` concorrentes por segundo) disputarão a fila de escrita única do SQLite (limitada a `5 s` de espera por `busy_timeout`) e não suportam múltiplas réplicas/containers apontando para o mesmo arquivo `.db` (mantenha sempre **1 instância ativa por banco**).
+
+---
+
+## 6. Publicando com subdomínio e sem `:3333` no Windows Server
+
+Em produção, o ideal é que a equipe digite apenas **`https://ti.suaempresa.local`** (ou **`http://ti.suaempresa.local`**) em vez de `http://192.168.1.50:3333`. Para isso, são duas etapas simples:
+
+1. **DNS interno da empresa (Active Directory / DNS do Windows Server):**
+   - Abra o **Gerenciador de DNS (`dnsmgmt.msc`)** no Controlador de Domínio / servidor DNS interno.
+   - Na zona do domínio interno (ex.: `suaempresa.local`), crie um registro **`A`** (ex.: `ti` → IP do Windows Server, resultando em `ti.suaempresa.local`) ou **`CNAME`** apontando para o nome do servidor.
+2. **Publicação na porta padrão `80`/`443` (escolha uma das opções abaixo):**
+
+### Opção A — Caddy como Proxy Reverso no Windows Server (Recomendada)
+
+É a forma mais simples e moderna, pois entrega **HTTPS automático** (necessário para instalar o PWA em celulares/tablets na rede) sem interferir em outros serviços caso o servidor não use IIS, ou mantendo o twCIN isolado em `127.0.0.1:3333`.
+
+1. No arquivo `C:\ProgramData\twCIN\twcin.env`, configure:
+   ```env
+   HOST=127.0.0.1
+   PORT=3333
+   TRUST_PROXY=127.0.0.1
+   COOKIE_SECURE=true
+   ```
+   (Se usar apenas HTTP sem certificado interno, mantenha `COOKIE_SECURE=false`.)
+2. Baixe o executável `caddy.exe` (Windows amd64) e crie um `Caddyfile`:
+   ```caddyfile
+   ti.suaempresa.local {
+     tls internal
+     reverse_proxy 127.0.0.1:3333
+   }
+   ```
+   - Em rede corporativa Active Directory, publique o certificado raiz local do Caddy (`caddy/pki/authorities/local/root.crt`) via **GPO** para que todos os PCs confiem no HTTPS sem aviso de navegador.
+   - Registre o Caddy como serviço Windows (ex.: `sc.exe create Caddy binPath= "C:\caddy\caddy.exe run --config C:\caddy\Caddyfile" start= auto`) e libere TCP `80` e `443` no Firewall.
+
+### Opção B — IIS + ARR + URL Rewrite (quando o Windows Server já hospeda outros sites nas portas 80/443)
+
+Se o servidor já possui sites rodando no **IIS (Internet Information Services)** nas portas `80`/`443`:
+
+1. Instale os módulos oficiais **URL Rewrite 2.1** e **Application Request Routing (ARR 3.0)**.
+2. No **Gerenciador do IIS**, habilite o proxy no servidor: *ARR Cache → Server Proxy Settings → marcar "Enable proxy"*.
+3. Crie um novo site no IIS apontando o **Host name** para `ti.suaempresa.local` (porta `80` e/ou `443` com o certificado da empresa).
+4. Na pasta desse site IIS, adicione um `web.config`:
+   ```xml
+   <?xml version="1.0" encoding="UTF-8"?>
+   <configuration>
+     <system.webServer>
+       <rewrite>
+         <rules>
+           <rule name="Proxy twCIN" stopProcessing="true">
+             <match url="(.*)" />
+             <action type="Rewrite" url="http://127.0.0.1:3333/{R:1}" />
+           </rule>
+         </rules>
+       </rewrite>
+     </system.webServer>
+   </configuration>
+   ```
+5. Ajuste `C:\ProgramData\twCIN\twcin.env` com `HOST=127.0.0.1`, `TRUST_PROXY=127.0.0.1` (e `COOKIE_SECURE=true` se o site do IIS usar HTTPS `443`), e reinicie o serviço `twCIN`.
+
+### Opção C — Porta 80 direta no próprio twCIN (mais simples, somente HTTP)
+
+Se o servidor Windows **não** roda IIS nem outro serviço web na porta `80` e você não precisa de HTTPS:
+
+1. Rode o instalador apontando para a porta `80`:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\instalar-servico.ps1 -Port 80 -OpenFirewall
+   ```
+2. Em `WinSW`, ajuste ou mantenha `COOKIE_SECURE=false` em `C:\ProgramData\twCIN\twcin.env`. Como a conta `NT AUTHORITY\LocalService` pode usar portas HTTP no Windows via `http`/`net.listen`, caso o Windows bloqueie a porta `< 1024` para conta não-administrativa, prefira a **Opção A (Caddy)** ou **Opção B (IIS)**.
+
+> **Resultado:** em qualquer uma das opções acima, basta acessar `http://ti.suaempresa.local` ou `https://ti.suaempresa.local` — sem digitar `:3333` e sem decorar IP!

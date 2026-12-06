@@ -111,7 +111,7 @@ export function PdfModal({ payload, settings, onClose }: PdfModalProps) {
               </div>
               {settings.org_subtitle && <div className="text-xs text-slate-600">{settings.org_subtitle}</div>}
               <div className="text-xs text-slate-600 font-medium">{subtitleText}</div>
-              {orgMeta && <div className="text-[11px] text-slate-500">{orgMeta}</div>}
+              {orgMeta && <div className="text-[11px] text-slate-600">{orgMeta}</div>}
             </div>
           </div>
 

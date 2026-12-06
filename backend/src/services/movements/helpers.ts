@@ -113,16 +113,33 @@ export function defaultDueAt(db: DatabaseSync, outAt: string): string | null {
 }
 
 export function generateNextDocumentCode(db: DatabaseSync): string {
-  const row = db.prepare("SELECT COALESCE(MAX(id), 0) AS max_id FROM movements").get() as { max_id: number };
-  const codeRows = db
-    .prepare("SELECT document_code FROM movements WHERE document_code LIKE 'MOV-%'")
-    .all() as Array<{ document_code: string }>;
-  let maxCodeNum = 0;
-  for (const r of codeRows) {
-    const n = Number(r.document_code.replace(/^MOV-/, ""));
-    if (Number.isFinite(n) && n > maxCodeNum) maxCodeNum = n;
+  const seqRow = db
+    .prepare("SELECT value FROM app_settings WHERE key = 'movement_code_seq'")
+    .get() as { value: string } | undefined;
+
+  let currentMax = seqRow ? Number(seqRow.value) : 0;
+  if (!Number.isFinite(currentMax) || currentMax <= 0) {
+    const row = db.prepare("SELECT COALESCE(MAX(id), 0) AS max_id FROM movements").get() as { max_id: number };
+    const seqTableRow = db
+      .prepare("SELECT seq FROM sqlite_sequence WHERE name = 'movements'")
+      .get() as { seq: number } | undefined;
+    const codeRows = db
+      .prepare("SELECT document_code FROM movements WHERE document_code LIKE 'MOV-%'")
+      .all() as Array<{ document_code: string }>;
+    let maxCodeNum = 0;
+    for (const r of codeRows) {
+      const n = Number(r.document_code.replace(/^MOV-/, ""));
+      if (Number.isFinite(n) && n > maxCodeNum) maxCodeNum = n;
+    }
+    currentMax = Math.max(row.max_id, seqTableRow?.seq ?? 0, maxCodeNum);
   }
-  const nextNumber = Math.max(row.max_id, maxCodeNum) + 1;
+
+  const nextNumber = currentMax + 1;
+  db.prepare(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES ('movement_code_seq', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(String(nextNumber), new Date().toISOString());
+
   return `MOV-${String(nextNumber).padStart(4, "0")}`;
 }
 

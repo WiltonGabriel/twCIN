@@ -271,6 +271,7 @@ export function restoreBackupFromBase64(
 
     const sourceDb = tmpDb;
     const stats = withTransaction(db, () => {
+      db.exec("PRAGMA defer_foreign_keys = ON;");
       for (const table of RESTORE_DELETE_ORDER) {
         db.exec(`DELETE FROM ${table};`);
       }
@@ -289,6 +290,11 @@ export function restoreBackupFromBase64(
           db.prepare("DELETE FROM sqlite_sequence WHERE name = ?").run(row.name);
           db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)").run(row.name, row.seq);
         }
+      }
+
+      const fkViolations = db.prepare("PRAGMA foreign_key_check;").all();
+      if (fkViolations.length > 0) {
+        throw new BadRequestError("O backup contém referências inválidas entre registros.");
       }
 
       const restoredUsers = (db.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c;

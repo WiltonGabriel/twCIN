@@ -74,7 +74,7 @@ O frontend utiliza **IndexedDB** via **Dexie v4** (`frontend/src/offline/db.ts`)
 Tanto o backend quanto o frontend seguem o **Princípio de Responsabilidade Única (SRP)**:
 
 - **Backend (`backend/src/`)**:
-  - `db/migrations/`: `helpers.ts`, `baseline.ts` (idempotente), `v2v3.ts`, `v4Categories.ts`, `v5Operational.ts` e `v6Permissions.ts`.
+  - `db/migrations/`: `helpers.ts`, `baseline.ts` (idempotente), `v2v3.ts`, `v4Categories.ts`, `v5Operational.ts`, `v6Permissions.ts` e `v7Hardening.ts` (índices de desempenho e unicidade case-insensitive).
   - `security/`: `auth.ts`, `csrf.ts`, `password.ts`, `permissions.ts` (`requirePermission`) e `audit.ts`.
   - `schemas/`: validação Zod separada por entidade (`auth`, `users`, `settings`, `catalogs`, `movements`, `sync`).
   - `services/catalogs/` e `services/movements/`: queries, mutações transacionais, ciclo de vida e helpers isolados em arquivos dedicados e expostos por barrel `index.ts`.

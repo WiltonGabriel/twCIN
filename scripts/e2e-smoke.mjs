@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -297,35 +298,211 @@ try {
   await new Promise((r) => setTimeout(r, 80));
   await cdp.eval(`document.querySelector('dialog[open] button[type="submit"]').click()`);
   await cdp.waitFor(`document.body.textContent.includes('PC Sala 09 E2E') && document.body.textContent.includes('Trajetória e atualizações')`);
+
+  // 4b. Ciclo completo na gaveta: muda etapa para Em análise, adiciona nota na timeline, abre/fecha PDF e devolve ao setor
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog.tw-drawer button')).find(b => b.textContent.trim() === 'Em análise').click()`);
+  await cdp.waitFor(`Array.from(document.querySelectorAll('dialog.tw-drawer .tw-badge')).some(b => b.textContent.includes('Em análise'))`);
+  await cdp.eval(`(() => {
+    const input = document.querySelector('dialog.tw-drawer input[placeholder*="Testado"]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, 'Teste de bancada E2E');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await cdp.waitFor(`(() => {
+    const btn = Array.from(document.querySelectorAll('dialog.tw-drawer button')).find(b => b.textContent.trim() === 'Adicionar');
+    return Boolean(btn && !btn.disabled);
+  })()`);
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog.tw-drawer button')).find(b => b.textContent.trim() === 'Adicionar').click()`);
+  await cdp.waitFor(`document.querySelector('dialog.tw-drawer')?.textContent.includes('Teste de bancada E2E')`);
+
+  // Abre e fecha PDF do comprovante
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog.tw-drawer button')).find(b => b.textContent.trim() === 'PDF').click()`);
+  await cdp.waitFor(`document.querySelector('dialog.print-dialog[open]')?.textContent.includes('Teste de bancada E2E')`);
+  await runAxeAudit("Modal PDF Comprovante");
+  await cdp.eval(`document.querySelector('dialog.print-dialog button[aria-label="Fechar"]').click()`);
+
+  // Conclui / Devolve ao setor e fecha gaveta
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog.tw-drawer button')).find(b => b.textContent.includes('Devolver ao setor')).click()`);
+  await cdp.waitFor(`Array.from(document.querySelectorAll('dialog.tw-drawer button[type="submit"]')).some(b => b.textContent.includes('Confirmar'))`);
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog.tw-drawer button[type="submit"]')).find(b => b.textContent.includes('Confirmar')).click()`);
+  await cdp.waitFor(`document.querySelector('dialog.tw-drawer')?.textContent.includes('Devolvido')`);
   await cdp.eval(`document.querySelector('dialog.tw-drawer button[aria-label="Fechar detalhes"]').click()`);
 
+  // 5. Movimentações: aba Histórico completo + exclusão com ConfirmDialog
   await cdp.eval(`document.querySelector('nav button[data-nav-key="movimentacoes"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('Histórico completo')`);
+  await cdp.eval(`Array.from(document.querySelectorAll('button[role="tab"]')).find(b => b.textContent.includes('Histórico completo')).click()`);
   await cdp.waitFor(`document.body.textContent.includes('PC Sala 09 E2E')`);
   await runAxeAudit("Movimentações");
+  await cdp.eval(`document.querySelector('button[aria-label^="Excluir MOV-"]').click()`);
+  await cdp.waitFor(`document.querySelector('dialog[open]')?.textContent.includes('Excluir movimentação')`);
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog[open] button')).find(b => b.textContent.includes('Excluir movimentação')).click()`);
+  await cdp.waitFor(`!document.body.textContent.includes('PC Sala 09 E2E')`);
 
+  // 6. Calendário + Agenda PDF
   await cdp.eval(`document.querySelector('nav button[data-nav-key="calendario"]').click()`);
   await cdp.waitFor(`document.body.textContent.includes('Calendário operacional')`);
   await runAxeAudit("Calendário");
+  await cdp.eval(`Array.from(document.querySelectorAll('main button')).find(b => b.textContent.includes('Gerar PDF')).click()`);
+  await cdp.waitFor(`document.querySelector('dialog.print-dialog[open]')?.textContent.includes('Agenda Operacional')`);
+  await cdp.eval(`document.querySelector('dialog.print-dialog button[aria-label="Fechar"]').click()`);
 
+  // 7. Inventário: Dossiê por Setor + Catálogo opcional (criar, ver detalhes, excluir)
   await cdp.eval(`document.querySelector('nav button[data-nav-key="inventario"]').click()`);
   await cdp.waitFor(`document.body.textContent.includes('Do setor atualmente no TI')`);
   await runAxeAudit("Inventário");
+  await cdp.eval(`Array.from(document.querySelectorAll('button[role="tab"]')).find(b => b.textContent.includes('Catálogo opcional')).click()`);
+  await cdp.waitFor(`Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('Novo equipamento'))`);
+  await cdp.eval(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Novo equipamento')).click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('#new-eq-title'))`);
+  await cdp.eval(`(() => {
+    const dlg = document.querySelector('dialog[open]');
+    const input = dlg.querySelector('input[required]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, 'Projetor E2E 01');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await new Promise((r) => setTimeout(r, 50));
+  await cdp.eval(`document.querySelector('dialog[open] button[type="submit"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('Projetor E2E 01')`);
+  await cdp.eval(`document.querySelector('button[aria-label="Ver detalhes de Projetor E2E 01"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('#det-eq-title'))`);
+  await cdp.eval(`document.querySelector('dialog[open] button[aria-label="Fechar"]').click()`);
+  await cdp.eval(`document.querySelector('button[aria-label="Excluir Projetor E2E 01"]').click()`);
+  await cdp.waitFor(`document.querySelector('dialog[open]')?.textContent.includes('Excluir definitivamente')`);
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog[open] button')).find(b => b.textContent.includes('Excluir definitivamente')).click()`);
+  await cdp.waitFor(`!document.body.textContent.includes('Projetor E2E 01')`);
 
+  // 8. Cadastros: cria Setor, Categoria e Local, depois exclui o Local via ConfirmDialog
   await cdp.eval(`document.querySelector('nav button[data-nav-key="cadastros"]').click()`);
   await cdp.waitFor(`document.body.innerText.includes('Setores de destino') && document.body.innerText.includes('Categorias de equipamentos')`);
   await runAxeAudit("Cadastros");
+  await cdp.eval(`(() => {
+    const setVal = (el, val) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setVal(document.querySelector('input[aria-label="Nome do local"]'), 'Rack 01 E2E');
+  })()`);
+  await new Promise((r) => setTimeout(r, 50));
+  await cdp.eval(`document.querySelector('input[aria-label="Nome do local"]').closest('form').querySelector('button[type="submit"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('Rack 01 E2E')`);
+  await cdp.eval(`document.querySelector('button[aria-label="Excluir Rack 01 E2E"]').click()`);
+  await cdp.waitFor(`document.querySelector('dialog[open]')?.textContent.includes('Excluir definitivamente')`);
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog[open] button')).find(b => b.textContent.includes('Excluir definitivamente')).click()`);
+  await cdp.waitFor(`!document.body.textContent.includes('Rack 01 E2E')`);
 
+  // 9. Equipe + Permissões Acesso: + Login com troca obrigatória de senha + Exclusão de usuário
   await cdp.eval(`document.querySelector('nav button[data-nav-key="equipe"]').click()`);
   await cdp.waitFor(`document.body.innerText.includes('Conta principal') && document.body.innerText.includes('Acesso:')`);
   await runAxeAudit("Equipe");
+  await cdp.eval(`(() => {
+    const setVal = (el, val) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setVal(document.querySelector('#u-fullname'), 'Operador E2E');
+    setVal(document.querySelector('#u-username'), 'op_e2e');
+    setVal(document.querySelector('#u-password'), 'SenhaOp2026');
+    const calChk = Array.from(document.querySelectorAll('label')).find(l => l.textContent.includes('Calendário'))?.querySelector('input[type="checkbox"]');
+    if (calChk && calChk.checked) calChk.click();
+  })()`);
+  await new Promise((r) => setTimeout(r, 60));
+  await cdp.eval(`document.querySelector('#u-fullname').closest('form').querySelector('button[type="submit"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('@op_e2e')`);
 
+  // Faz logout de @admin, entra como @op_e2e, altera senha e valida barra lateral filtrada
+  await cdp.eval(`document.querySelector('aside button[aria-label="Sair"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('dialog[open]')) || Boolean(document.querySelector('input[name="password"]'))`);
+  await cdp.eval(`(() => {
+    const btn = Array.from(document.querySelectorAll('dialog[open] button')).find(b => b.textContent.includes('Sair da conta'));
+    if (btn) btn.click();
+  })()`);
+  await cdp.waitFor(`Boolean(document.querySelector('form')) && !document.querySelector('aside')`);
+  await cdp.eval(`(() => {
+    const setVal = (el, val) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setVal(document.querySelector('input[name="username"]'), 'op_e2e');
+    setVal(document.querySelector('input[name="password"]'), 'SenhaOp2026');
+  })()`);
+  await new Promise((r) => setTimeout(r, 50));
+  await cdp.eval(`document.querySelector('form button[type="submit"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('#fp-current'))`);
+  await runAxeAudit("Troca obrigatória de senha");
+  await cdp.eval(`(() => {
+    const setVal = (el, val) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setVal(document.querySelector('#fp-current'), 'SenhaOp2026');
+    setVal(document.querySelector('#fp-new'), 'NovaSenhaOp2026');
+    setVal(document.querySelector('#fp-confirm'), 'NovaSenhaOp2026');
+  })()`);
+  await new Promise((r) => setTimeout(r, 50));
+  await cdp.eval(`document.querySelector('form button[type="submit"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('aside')) && document.body.textContent.includes('Operador E2E')`);
+  const opVisibleNavKeys = await cdp.eval(`Array.from(document.querySelectorAll('nav button[data-nav-key]')).map(b => b.getAttribute('data-nav-key'))`);
+  assert.ok(opVisibleNavKeys.includes("painel") && opVisibleNavKeys.includes("movimentacoes"));
+  assert.ok(!opVisibleNavKeys.includes("calendario"), "Calendário deve ficar oculto para op_e2e");
+  assert.ok(!opVisibleNavKeys.includes("equipe"), "Equipe deve ficar oculta para op_e2e");
+  assert.ok(!opVisibleNavKeys.includes("auditoria"), "Auditoria deve ficar oculta para op_e2e");
+
+  // Volta como @admin e exclui @op_e2e
+  await cdp.eval(`document.querySelector('aside button[aria-label="Sair"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('dialog[open]')) || !document.querySelector('aside')`);
+  await cdp.eval(`(() => {
+    const btn = Array.from(document.querySelectorAll('dialog[open] button')).find(b => b.textContent.includes('Sair da conta'));
+    if (btn) btn.click();
+  })()`);
+  await cdp.waitFor(`Boolean(document.querySelector('form')) && !document.querySelector('aside')`);
+  await cdp.eval(`(() => {
+    const setVal = (el, val) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setVal(document.querySelector('input[name="username"]'), 'admin');
+    setVal(document.querySelector('input[name="password"]'), 'SenhaE2E2026');
+  })()`);
+  await new Promise((r) => setTimeout(r, 50));
+  await cdp.eval(`document.querySelector('form button[type="submit"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('nav button[data-nav-key="equipe"]'))`);
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="equipe"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('button[aria-label="Excluir Operador E2E"]'))`);
+  await cdp.eval(`document.querySelector('button[aria-label="Excluir Operador E2E"]').click()`);
+  await cdp.waitFor(`document.querySelector('dialog[open]')?.textContent.includes('Excluir integrante')`);
+  await cdp.eval(`Array.from(document.querySelectorAll('dialog[open] button')).find(b => b.textContent.includes('Excluir integrante')).click()`);
+  await cdp.waitFor(`document.body.textContent.includes('excluído') && !document.querySelector('button[aria-label="Excluir Operador E2E"]')`);
+
+  // 10. Auditoria + Relatório PDF
   await cdp.eval(`document.querySelector('nav button[data-nav-key="auditoria"]').click()`);
   await cdp.waitFor(`document.body.innerText.includes('Trilha imutável') && document.body.innerText.includes('Gerar PDF')`);
   await runAxeAudit("Auditoria");
+  await cdp.eval(`Array.from(document.querySelectorAll('main button')).find(b => b.textContent.includes('Gerar PDF')).click()`);
+  await cdp.waitFor(`document.querySelector('dialog.print-dialog[open]')?.textContent.includes('Relatório de Auditoria')`);
+  await cdp.eval(`document.querySelector('dialog.print-dialog button[aria-label="Fechar"]').click()`);
 
+  // 11. Configurações (todas as 6 abas)
   await cdp.eval(`document.querySelector('nav button[data-nav-key="configuracoes"]').click()`);
   await cdp.waitFor(`document.body.innerText.includes('Instituição') && document.body.innerText.includes('Sincronização') && document.body.innerText.includes('Backup') && document.body.innerText.includes('Sobre')`);
-  await runAxeAudit("Configurações");
+  await runAxeAudit("Configurações (Conta)");
+  for (const [tabLabel, expectedText] of [
+    ["Aparência", "Tema"],
+    ["Instituição", "Endereço"],
+    ["Sincronização", "Sincronizar agora"],
+    ["Backup", "Exportar"],
+    ["Sobre", "v2.0.0"]
+  ]) {
+    await cdp.eval(`Array.from(document.querySelectorAll('main button')).find(b => b.textContent.includes(${JSON.stringify(tabLabel)})).click()`);
+    await cdp.waitFor(`document.body.innerText.includes(${JSON.stringify(expectedText)})`);
+  }
+  await runAxeAudit("Configurações (Sobre)");
 
   // Testa recolher e expandir barra lateral
   await cdp.eval(`document.querySelector('button[aria-label="Recolher barra lateral"]').click()`);
@@ -349,7 +526,20 @@ try {
   }
   assert.ok(fs.existsSync(path.join(tmpDir, "twcin.db")), "Banco SQLite deve existir em DATA_DIR");
 
-  console.log("E2E Browser + Produção (SERVE_FRONTEND=true + SIGTERM): OK");
+  // 6. Auditoria direta do banco SQLite gerado após encerramento gracioso
+  const auditDb = new DatabaseSync(path.join(tmpDir, "twcin.db"));
+  try {
+    const integrity = auditDb.prepare("PRAGMA integrity_check;").get();
+    assert.equal(integrity.integrity_check, "ok", "SQLite PRAGMA integrity_check deve retornar ok");
+    const fkErrors = auditDb.prepare("PRAGMA foreign_key_check;").all();
+    assert.equal(fkErrors.length, 0, "Não deve haver violações de foreign key");
+    const migrations = auditDb.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((r) => r.version);
+    assert.deepEqual(migrations, [1, 2, 3, 4, 5, 6, 7]);
+  } finally {
+    auditDb.close();
+  }
+
+  console.log("E2E Browser + Todas Funções + Integridade SQLite (SIGTERM): OK");
 } finally {
   try { cdp?.close(); } catch {}
   try { chrome?.kill("SIGKILL"); } catch {}
