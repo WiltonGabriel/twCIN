@@ -2,16 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { writeAuditLog } from "../security/audit.js";
 import type { AuthUser } from "../security/auth.js";
 
-/**
- * Regras que ligam a situação do equipamento às movimentações (decisão de produto de 10/11/2026):
- * - saída por empréstimo → "emprestado"; instalação fixa → "em_uso";
- * - devolução → "disponivel";
- * - equipamento em manutenção, avaliação, descartado ou devolvido ao dono não pode sair.
- */
+export const OPEN_OUTBOUND_STATUSES = ["em_uso", "ativo", "fixo"] as const;
 
-export const OPEN_MOVEMENT_STATUSES = ["ativo", "fixo"] as const;
-
-/** Situações em que o equipamento não pode ser movimentado. */
+/** Situações em que um equipamento do catálogo não pode sair em uma nova saída do TI. */
 export const BLOCKED_CONDITIONS: Record<string, string> = {
   descartado: "está descartado",
   manutencao: "está em manutenção",
@@ -19,53 +12,118 @@ export const BLOCKED_CONDITIONS: Record<string, string> = {
   devolvido_dono: "já foi devolvido ao dono"
 };
 
-/** Situações que só o sistema define (a partir das movimentações). */
-export const MOVEMENT_DRIVEN_CONDITIONS = ["emprestado", "em_uso"] as const;
+export function conditionForMovement(movement: {
+  movement_type: string;
+  status: string;
+  is_permanent: number;
+  ownership_type?: string;
+}): string | null {
+  if (movement.status === "agendado" || movement.status === "cancelado") {
+    return null;
+  }
 
-export function conditionForMovementType(type: "emprestimo" | "instalacao_fixa"): "emprestado" | "em_uso" {
-  return type === "emprestimo" ? "emprestado" : "em_uso";
+  if (movement.movement_type === "saida") {
+    if (movement.status === "em_uso") {
+      return movement.is_permanent ? "em_uso" : "emprestado";
+    }
+    if (movement.status === "devolvido" || movement.status === "concluido") {
+      return "disponivel";
+    }
+    return null;
+  }
+
+  if (movement.movement_type === "entrada") {
+    if (movement.status === "recebido" || movement.status === "em_analise") {
+      return "avaliacao";
+    }
+    if (movement.status === "em_manutencao" || movement.status === "aguardando") {
+      return "manutencao";
+    }
+    if (movement.status === "pronto" || movement.status === "concluido") {
+      return "disponivel";
+    }
+    if (movement.status === "devolvido") {
+      return movement.ownership_type === "terceiro" ? "devolvido_dono" : "disponivel";
+    }
+  }
+
+  return null;
 }
 
 export function findOpenMovement(
   db: DatabaseSync,
   equipmentId: number,
   ignoreMovementId?: number
-): { id: number; document_code: string; movement_type: "emprestimo" | "instalacao_fixa" } | undefined {
+): { id: number; document_code: string; movement_type: string } | undefined {
   return db
     .prepare(
       `SELECT id, document_code, movement_type FROM movements
-       WHERE equipment_id = ? AND status IN ('ativo', 'fixo') AND id != ?
+       WHERE equipment_id = ?
+         AND movement_type = 'saida'
+         AND status IN ('em_uso', 'ativo', 'fixo')
+         AND id != ?
        ORDER BY id DESC LIMIT 1`
     )
     .get(equipmentId, ignoreMovementId ?? -1) as
-    | { id: number; document_code: string; movement_type: "emprestimo" | "instalacao_fixa" }
+    | { id: number; document_code: string; movement_type: string }
     | undefined;
 }
 
 /**
- * Atualiza a situação do equipamento por causa de uma movimentação, registrando na auditoria.
- * Deve ser chamada dentro da mesma transação da movimentação.
+ * Sincroniza a situação do equipamento do catálogo com a movimentação vinculada, se houver.
  */
 export function setEquipmentConditionFromMovement(
   db: DatabaseSync,
   equipmentId: number | null | undefined,
-  nextCondition: string,
+  nextCondition: string | null,
   reason: string,
   actor: AuthUser,
-  ipAddress: string
+  ipAddress: string,
+  extra?: { returnPerson?: string; completedAt?: string | null }
 ): void {
-  if (equipmentId === null || equipmentId === undefined) return;
+  if (equipmentId === null || equipmentId === undefined || !nextCondition) return;
   const before = db.prepare("SELECT * FROM catalog_equipments WHERE id = ?").get(equipmentId) as
-    | { id: number; name: string; condition_status: string }
+    | {
+        id: number;
+        name: string;
+        ownership_type: string;
+        condition_status: string;
+        active: number;
+      }
     | undefined;
-  if (!before || before.condition_status === nextCondition) return;
+  if (!before) return;
 
   const now = new Date().toISOString();
-  db.prepare(
-    `UPDATE catalog_equipments SET condition_status = ?, version = version + 1,
-       updated_by_id = ?, updated_by_name = ?, updated_at = ?
-     WHERE id = ?`
-  ).run(nextCondition, actor.id, actor.full_name, now, equipmentId);
+  if (nextCondition === "devolvido_dono" && before.ownership_type === "terceiro") {
+    db.prepare(
+      `UPDATE catalog_equipments SET
+         condition_status = 'devolvido_dono',
+         active = 0,
+         owner_returned_at = COALESCE(owner_returned_at, ?),
+         owner_received_by = CASE WHEN owner_received_by = '' THEN ? ELSE owner_received_by END,
+         owner_returned_by_name = CASE WHEN owner_returned_by_name = '' THEN ? ELSE owner_returned_by_name END,
+         version = version + 1,
+         updated_by_id = ?,
+         updated_by_name = ?,
+         updated_at = ?
+       WHERE id = ?`
+    ).run(
+      extra?.completedAt || now,
+      extra?.returnPerson || "",
+      actor.full_name,
+      actor.id,
+      actor.full_name,
+      now,
+      equipmentId
+    );
+  } else {
+    if (before.condition_status === nextCondition) return;
+    db.prepare(
+      `UPDATE catalog_equipments SET condition_status = ?, version = version + 1,
+         updated_by_id = ?, updated_by_name = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(nextCondition, actor.id, actor.full_name, now, equipmentId);
+  }
 
   const after = db.prepare("SELECT * FROM catalog_equipments WHERE id = ?").get(equipmentId);
   writeAuditLog(db, {

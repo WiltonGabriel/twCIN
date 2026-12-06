@@ -10,7 +10,7 @@ import Fastify, { LogController, type FastifyHttpOptions, type FastifyInstance }
 import { ZodError } from "zod";
 import type { EnvConfig } from "./config/env.js";
 import { openDatabase } from "./db/connection.js";
-import { runMigrations } from "./db/migrations.js";
+import { runMigrations } from "./db/migrations/index.js";
 import { seedInitialData } from "./db/seed.js";
 import { registerAuditRoutes } from "./routes/audit.routes.js";
 import { registerAuthRoutes } from "./routes/auth.routes.js";

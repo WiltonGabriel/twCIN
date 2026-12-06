@@ -11,9 +11,18 @@ import {
   listCatalogSectors,
   returnEquipmentToOwner,
   updateCatalogEquipment
-} from "./catalogs.service.js";
+} from "./catalogs/index.js";
 import { ConflictError, NotFoundError } from "./errors.js";
-import { createMovement, listMovements, returnMovement, updateMovement } from "./movements.service.js";
+import {
+  addMovementEvent,
+  completeMovement,
+  confirmMovement,
+  createMovement,
+  listMovementEvents,
+  listMovements,
+  returnMovement,
+  updateMovement
+} from "./movements/index.js";
 import { getPublicSettings } from "./settings.service.js";
 import { listUsers } from "./users.service.js";
 
@@ -110,6 +119,39 @@ export function processSyncBatch(
           results.push({ op_id: op.op_id, status: "applied", record: returned });
           break;
         }
+        case "movement.confirm": {
+          const confirmed = confirmMovement(
+            db,
+            { id: op.entity_id, clientUuid: op.client_uuid },
+            op.payload,
+            actor,
+            ipAddress
+          );
+          results.push({ op_id: op.op_id, status: "applied", record: confirmed });
+          break;
+        }
+        case "movement.complete": {
+          const completed = completeMovement(
+            db,
+            { id: op.entity_id, clientUuid: op.client_uuid },
+            op.payload,
+            actor,
+            ipAddress
+          );
+          results.push({ op_id: op.op_id, status: "applied", record: completed.item });
+          break;
+        }
+        case "movement.add_event": {
+          const added = addMovementEvent(
+            db,
+            { id: op.entity_id, clientUuid: op.client_uuid },
+            op.payload,
+            actor,
+            ipAddress
+          );
+          results.push({ op_id: op.op_id, status: "applied", record: added.item });
+          break;
+        }
         case "sector.create": {
           const existing = db
             .prepare("SELECT * FROM catalog_sectors WHERE LOWER(name) = LOWER(?)")
@@ -147,6 +189,7 @@ export function buildSyncSnapshot(db: DatabaseSync) {
     server_time: new Date().toISOString(),
     settings: getPublicSettings(db),
     movements: listMovements(db, { includeFinished: true }),
+    movement_events: listMovementEvents(db),
     catalog_equipments: listCatalogEquipments(db, true),
     catalog_sectors: listCatalogSectors(db, true),
     catalog_locations: listCatalogLocations(db, true),

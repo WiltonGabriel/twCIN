@@ -22,7 +22,7 @@ import {
   updateCatalogEquipment,
   updateCatalogLocation,
   updateCatalogSector
-} from "../services/catalogs.service.js";
+} from "../services/catalogs/index.js";
 import { BadRequestError, NotFoundError } from "../services/errors.js";
 
 export function registerCatalogRoutes(

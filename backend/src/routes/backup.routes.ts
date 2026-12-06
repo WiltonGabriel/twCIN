@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { writeAuditLog } from "../security/audit.js";
-import { requireAdmin } from "../security/auth.js";
 import { verifyPassword } from "../security/password.js";
 import { createBackupBuffer, restoreBackupFromBase64 } from "../services/backup.service.js";
 import { BadRequestError, ConflictError } from "../services/errors.js";
@@ -33,7 +32,7 @@ export function registerBackupRoutes(
 ): void {
   app.post(
     "/api/backup",
-    { preHandler: [requireAuth, requireAdmin], config: { rateLimit: { max: 5, timeWindow: "1 minute" } } },
+    { preHandler: [requireAuth], config: { rateLimit: { max: 5, timeWindow: "1 minute" } } },
     async (request, reply) => {
       const user = request.currentUser!;
       const { password } = backupSchema.parse(request.body);
@@ -65,7 +64,7 @@ export function registerBackupRoutes(
   app.post(
     "/api/backup/restore",
     {
-      preHandler: [requireAuth, requireAdmin],
+      preHandler: [requireAuth],
       bodyLimit: 50 * 1024 * 1024,
       config: { rateLimit: { max: 3, timeWindow: "1 minute" } }
     },

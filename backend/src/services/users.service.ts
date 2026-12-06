@@ -39,7 +39,7 @@ export function createUser(
     throw new ConflictError("Este login já está em uso.");
   }
 
-  const role: UserRole = input.role ?? "tecnico";
+  const role: UserRole = input.role ?? "admin";
   const mustChange = input.must_change_password ?? true;
   const now = new Date().toISOString();
   return withTransaction(db, () => {
@@ -101,19 +101,15 @@ export function updateUser(
   if (input.active === false && id === actor.id) {
     throw new BadRequestError("Não é possível desativar o próprio usuário da sessão atual.");
   }
-  if (input.role === "tecnico" && id === actor.id && current.role === "admin") {
-    throw new BadRequestError("Não é possível remover o próprio perfil de administrador.");
-  }
 
   const nextActive = input.active !== undefined ? (input.active ? 1 : 0) : current.active;
   const nextRole: UserRole = input.role ?? current.role;
-  const leavingAdminPool = current.active === 1 && current.role === "admin" && (nextActive === 0 || nextRole !== "admin");
-  if (leavingAdminPool) {
-    const adminCount = db
-      .prepare("SELECT COUNT(*) AS count FROM users WHERE active = 1 AND role = 'admin'")
+  if (current.active === 1 && nextActive === 0) {
+    const activeCount = db
+      .prepare("SELECT COUNT(*) AS count FROM users WHERE active = 1")
       .get() as { count: number };
-    if (adminCount.count <= 1) {
-      throw new BadRequestError("Deve permanecer ao menos um administrador ativo no sistema.");
+    if (activeCount.count <= 1) {
+      throw new BadRequestError("Deve permanecer ao menos um usuário ativo no sistema.");
     }
   }
 

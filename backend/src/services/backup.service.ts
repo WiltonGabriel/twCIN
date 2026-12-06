@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { withTransaction } from "../db/connection.js";
-import { runMigrations } from "../db/migrations.js";
+import { runMigrations } from "../db/migrations/index.js";
 import { writeAuditLog } from "../security/audit.js";
 import type { AuthUser } from "../security/auth.js";
 import { BadRequestError } from "./errors.js";
@@ -13,6 +13,7 @@ const SQLITE_MAGIC = Buffer.from("SQLite format 3\0", "utf8");
 
 const RESTORE_DELETE_ORDER = [
   "audit_logs",
+  "movement_events",
   "movements",
   "catalog_locations",
   "catalog_equipments",
@@ -31,6 +32,7 @@ const RESTORE_INSERT_ORDER = [
   "catalog_locations",
   "catalog_equipments",
   "movements",
+  "movement_events",
   "audit_logs",
   "revoked_sessions"
 ] as const;
@@ -185,11 +187,17 @@ export function restoreBackupFromBase64(
     // Garante compatibilidade caso o backup venha de uma versão anterior do esquema.
     runMigrations(tmpDb);
 
-    const adminCount = tmpDb
-      .prepare("SELECT COUNT(*) AS count FROM users WHERE active = 1 AND role = 'admin'")
+    const migratedTables = new Set(
+      (tmpDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
+        (r) => r.name
+      )
+    );
+
+    const activeUsersCount = tmpDb
+      .prepare("SELECT COUNT(*) AS count FROM users WHERE active = 1")
       .get() as { count: number };
-    if (adminCount.count === 0) {
-      throw new BadRequestError("O backup não contém nenhum usuário administrador ativo.");
+    if (activeUsersCount.count === 0) {
+      throw new BadRequestError("O backup não contém nenhum usuário ativo.");
     }
 
     const sourceDb = tmpDb;
@@ -198,7 +206,7 @@ export function restoreBackupFromBase64(
         db.exec(`DELETE FROM ${table};`);
       }
       for (const table of RESTORE_INSERT_ORDER) {
-        if (existingTables.has(table) || table === "schema_migrations") {
+        if (migratedTables.has(table) || table === "schema_migrations") {
           copyTableRows(sourceDb, db, table);
         }
       }

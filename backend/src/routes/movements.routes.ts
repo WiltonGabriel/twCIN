@@ -1,14 +1,32 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
-import { createMovementSchema, returnMovementSchema, updateMovementSchema } from "../schemas/index.js";
-import { BadRequestError, NotFoundError } from "../services/errors.js";
 import {
+  addMovementEventSchema,
+  completeMovementSchema,
+  confirmMovementSchema,
+  createMovementSchema,
+  returnMovementSchema,
+  updateMovementSchema
+} from "../schemas/index.js";
+import { BadRequestError } from "../services/errors.js";
+import {
+  addMovementEvent,
+  completeMovement,
+  confirmMovement,
   createMovement,
-  findMovementByIdOrUuid,
+  getMovementDetail,
   listMovements,
   returnMovement,
   updateMovement
-} from "../services/movements.service.js";
+} from "../services/movements/index.js";
+
+function parseIdParam(raw: string): number {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new BadRequestError("ID inválido.");
+  }
+  return id;
+}
 
 export function registerMovementRoutes(
   app: FastifyInstance,
@@ -18,18 +36,31 @@ export function registerMovementRoutes(
   app.get("/api/movements", { preHandler: [requireAuth] }, async (request) => {
     const query = request.query as {
       status?: string;
+      movement_type?: string;
       includeFinished?: string;
+      scheduledOnly?: string;
       sector?: string;
+      department?: string;
       sector_id?: string;
+      origin?: string;
+      destination?: string;
+      from?: string;
+      to?: string;
       search?: string;
       overdue?: string;
     };
     const sectorId = query.sector_id !== undefined ? Number(query.sector_id) : undefined;
     const items = listMovements(db, {
       status: query.status,
+      movementType: query.movement_type,
       includeFinished: query.includeFinished === "true",
-      sector: query.sector,
+      scheduledOnly: query.scheduledOnly === "true",
+      sector: query.department || query.sector,
       sectorId: sectorId !== undefined && Number.isInteger(sectorId) && sectorId > 0 ? sectorId : undefined,
+      origin: query.origin,
+      destination: query.destination,
+      from: query.from,
+      to: query.to,
       search: query.search,
       overdue: query.overdue === "true"
     });
@@ -37,15 +68,8 @@ export function registerMovementRoutes(
   });
 
   app.get("/api/movements/:id", { preHandler: [requireAuth] }, async (request) => {
-    const id = Number((request.params as { id: string }).id);
-    if (!Number.isInteger(id) || id <= 0) {
-      throw new BadRequestError("ID inválido.");
-    }
-    const item = findMovementByIdOrUuid(db, id);
-    if (!item) {
-      throw new NotFoundError("Movimentação não encontrada.");
-    }
-    return { item };
+    const id = parseIdParam((request.params as { id: string }).id);
+    return getMovementDetail(db, id);
   });
 
   app.post("/api/movements", { preHandler: [requireAuth] }, async (request, reply) => {
@@ -55,20 +79,33 @@ export function registerMovementRoutes(
   });
 
   app.patch("/api/movements/:id", { preHandler: [requireAuth] }, async (request) => {
-    const id = Number((request.params as { id: string }).id);
-    if (!Number.isInteger(id) || id <= 0) {
-      throw new BadRequestError("ID inválido.");
-    }
+    const id = parseIdParam((request.params as { id: string }).id);
     const input = updateMovementSchema.parse(request.body);
     const item = updateMovement(db, { id }, input, request.currentUser!, request.ip);
     return { item };
   });
 
+  app.post("/api/movements/:id/events", { preHandler: [requireAuth] }, async (request) => {
+    const id = parseIdParam((request.params as { id: string }).id);
+    const input = addMovementEventSchema.parse(request.body ?? {});
+    return addMovementEvent(db, { id }, input, request.currentUser!, request.ip);
+  });
+
+  app.post("/api/movements/:id/confirm", { preHandler: [requireAuth] }, async (request) => {
+    const id = parseIdParam((request.params as { id: string }).id);
+    const input = confirmMovementSchema.parse(request.body ?? {});
+    const item = confirmMovement(db, { id }, input, request.currentUser!, request.ip);
+    return { item };
+  });
+
+  app.post("/api/movements/:id/complete", { preHandler: [requireAuth] }, async (request) => {
+    const id = parseIdParam((request.params as { id: string }).id);
+    const input = completeMovementSchema.parse(request.body ?? {});
+    return completeMovement(db, { id }, input, request.currentUser!, request.ip);
+  });
+
   app.post("/api/movements/:id/return", { preHandler: [requireAuth] }, async (request) => {
-    const id = Number((request.params as { id: string }).id);
-    if (!Number.isInteger(id) || id <= 0) {
-      throw new BadRequestError("ID inválido.");
-    }
+    const id = parseIdParam((request.params as { id: string }).id);
     const input = returnMovementSchema.parse(request.body ?? {});
     const item = returnMovement(db, { id }, input, request.currentUser!, request.ip);
     return { item };

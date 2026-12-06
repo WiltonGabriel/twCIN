@@ -1,93 +1,8 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { ensureColumn } from "./helpers.js";
 
-function ensureColumn(
-  db: DatabaseSync,
-  table: string,
-  column: string,
-  definition: string
-): void {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
-  }
-}
-
-/**
- * Migrations versionadas. A versão 1 é o esquema-base (função idempotente abaixo, que também
- * atualiza bancos antigos coluna a coluna). Mudanças futuras de esquema ou de dados entram como
- * novas versões nesta lista — nunca editando uma versão já publicada. Cada uma roda uma única vez,
- * dentro de uma transação, e fica registrada em `schema_migrations`.
- */
-const MIGRATIONS: Array<{ version: number; name: string; up: (db: DatabaseSync) => void }> = [
-  { version: 1, name: "esquema-base", up: applyBaselineSchema },
-  { version: 2, name: "perfis-usuario", up: addUserRoleMigration },
-  { version: 3, name: "setor-origem-recebimento", up: addEquipmentOriginAndReceivedAtMigration }
-];
-
-function addUserRoleMigration(db: DatabaseSync): void {
-  ensureColumn(db, "users", "role", "TEXT NOT NULL DEFAULT 'admin'");
-}
-
-function addEquipmentOriginAndReceivedAtMigration(db: DatabaseSync): void {
-  ensureColumn(db, "catalog_equipments", "origin_sector_id", "INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL");
-  ensureColumn(db, "catalog_equipments", "received_at", "TEXT");
-
-  db.exec(`
-    UPDATE catalog_equipments
-    SET received_at = created_at
-    WHERE received_at IS NULL;
-
-    UPDATE catalog_equipments
-    SET origin_sector_id = (
-      SELECT s.id
-      FROM catalog_sectors s
-      WHERE LOWER(TRIM(s.name)) = LOWER(TRIM(catalog_equipments.origin))
-         OR (TRIM(catalog_equipments.origin) = '' AND LOWER(TRIM(s.name)) = LOWER(TRIM(catalog_equipments.received_from)))
-      LIMIT 1
-    )
-    WHERE origin_sector_id IS NULL
-      AND (TRIM(origin) != '' OR TRIM(received_from) != '');
-
-    CREATE INDEX IF NOT EXISTS idx_equip_origin_sector ON catalog_equipments(origin_sector_id);
-  `);
-}
-
-export function runMigrations(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS schema_migrations (
-      version INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
-      applied_at TEXT NOT NULL
-    );
-  `);
-
-  // O esquema-base é idempotente e sempre roda: bancos criados antes do controle de versão
-  // recebem as colunas novas por ensureColumn.
-  applyBaselineSchema(db);
-
-  const applied = new Set(
-    (db.prepare("SELECT version FROM schema_migrations").all() as Array<{ version: number }>).map((r) => r.version)
-  );
-  for (const migration of MIGRATIONS) {
-    if (applied.has(migration.version)) continue;
-    db.exec("BEGIN IMMEDIATE;");
-    try {
-      if (migration.version !== 1) migration.up(db);
-      db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(
-        migration.version,
-        migration.name,
-        new Date().toISOString()
-      );
-      db.exec("COMMIT;");
-    } catch (err) {
-      db.exec("ROLLBACK;");
-      throw err;
-    }
-  }
-}
-
-function applyBaselineSchema(db: DatabaseSync): void {
+export function applyBaselineSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -155,25 +70,60 @@ function applyBaselineSchema(db: DatabaseSync): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       client_uuid TEXT NOT NULL UNIQUE,
       document_code TEXT NOT NULL UNIQUE,
-      movement_type TEXT NOT NULL DEFAULT 'emprestimo',
+      movement_type TEXT NOT NULL DEFAULT 'entrada',
       equipment_id INTEGER REFERENCES catalog_equipments(id) ON DELETE SET NULL,
       equipment_name TEXT NOT NULL,
       patrimony TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT '',
+      serial_number TEXT NOT NULL DEFAULT '',
+      origin_sector_id INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL,
+      origin_name TEXT NOT NULL DEFAULT '',
+      origin_location TEXT NOT NULL DEFAULT '',
+      destination_sector_id INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL,
+      destination_name TEXT NOT NULL DEFAULT '',
+      destination_location TEXT NOT NULL DEFAULT '',
+      department_sector_id INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL,
+      department_name TEXT NOT NULL DEFAULT '',
       sector_id INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL,
-      sector_name TEXT NOT NULL,
+      sector_name TEXT NOT NULL DEFAULT '',
       install_location TEXT NOT NULL DEFAULT '',
+      contact_person TEXT NOT NULL DEFAULT '',
       received_by TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'ativo',
+      status TEXT NOT NULL DEFAULT 'recebido',
+      is_permanent INTEGER NOT NULL DEFAULT 0,
       version INTEGER NOT NULL DEFAULT 1,
       out_at TEXT NOT NULL,
+      due_at TEXT,
+      scheduled_at TEXT,
       returned_at TEXT,
+      completed_at TEXT,
+      return_person TEXT NOT NULL DEFAULT '',
+      return_destination TEXT NOT NULL DEFAULT '',
+      parent_movement_id INTEGER REFERENCES movements(id) ON DELETE SET NULL,
+      cancelled_at TEXT,
+      cancel_reason TEXT NOT NULL DEFAULT '',
       registered_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       registered_by_name TEXT NOT NULL,
       returned_to_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       returned_to_name TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS movement_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      movement_id INTEGER NOT NULL REFERENCES movements(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT,
+      title TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      event_at TEXT NOT NULL,
+      actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      actor_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS audit_logs (
@@ -219,8 +169,27 @@ function applyBaselineSchema(db: DatabaseSync): void {
   ensureColumn(db, "catalog_equipments", "updated_by_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL");
   ensureColumn(db, "catalog_equipments", "updated_by_name", "TEXT NOT NULL DEFAULT ''");
 
-  // Prazo de devolução (empréstimos) e devolução de equipamento de terceiro ao dono.
   ensureColumn(db, "movements", "due_at", "TEXT");
+  ensureColumn(db, "movements", "category", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "serial_number", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "origin_sector_id", "INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL");
+  ensureColumn(db, "movements", "origin_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "origin_location", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "destination_sector_id", "INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL");
+  ensureColumn(db, "movements", "destination_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "destination_location", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "department_sector_id", "INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL");
+  ensureColumn(db, "movements", "department_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "contact_person", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "reason", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "is_permanent", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "movements", "scheduled_at", "TEXT");
+  ensureColumn(db, "movements", "completed_at", "TEXT");
+  ensureColumn(db, "movements", "return_person", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "return_destination", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "movements", "parent_movement_id", "INTEGER REFERENCES movements(id) ON DELETE SET NULL");
+  ensureColumn(db, "movements", "cancelled_at", "TEXT");
+  ensureColumn(db, "movements", "cancel_reason", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "catalog_equipments", "origin_sector_id", "INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL");
   ensureColumn(db, "catalog_equipments", "received_at", "TEXT");
   ensureColumn(db, "catalog_equipments", "owner_returned_at", "TEXT");
@@ -239,5 +208,11 @@ function applyBaselineSchema(db: DatabaseSync): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_equip_client_uuid ON catalog_equipments(client_uuid);
     CREATE INDEX IF NOT EXISTS idx_equip_condition ON catalog_equipments(condition_status, ownership_type);
     CREATE INDEX IF NOT EXISTS idx_equip_origin_sector ON catalog_equipments(origin_sector_id);
+    CREATE INDEX IF NOT EXISTS idx_movement_events_mov ON movement_events(movement_id, event_at ASC, id ASC);
+    CREATE INDEX IF NOT EXISTS idx_movements_type_status ON movements(movement_type, status);
+    CREATE INDEX IF NOT EXISTS idx_movements_scheduled ON movements(scheduled_at);
+    CREATE INDEX IF NOT EXISTS idx_movements_due ON movements(due_at);
+    CREATE INDEX IF NOT EXISTS idx_movements_department ON movements(department_sector_id, department_name);
+    CREATE INDEX IF NOT EXISTS idx_movements_parent ON movements(parent_movement_id);
   `);
 }
