@@ -354,6 +354,7 @@ export function App() {
               equipments={syncData.equipments}
               movements={syncData.movements}
               sectors={syncData.sectors}
+              categories={syncData.categories}
               locations={syncData.locations}
               suggestions={syncData.suggestions}
               online={syncData.online}
@@ -364,6 +365,7 @@ export function App() {
               onRetryFailed={syncData.retryFailed}
               onDiscardFailed={syncData.discardFailed}
               onCreateSector={syncData.createSector}
+              onCreateCategory={syncData.createCategory}
               onRefresh={syncData.syncNow}
               onChangeTheme={setPreference}
               onChangePassword={changePassword}

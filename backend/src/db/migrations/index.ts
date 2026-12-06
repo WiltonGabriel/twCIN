@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { applyBaselineSchema } from "./baseline.js";
 import { addEquipmentOriginAndReceivedAtMigration, addUserRoleMigration } from "./v2v3.js";
-import { migrateMovementsOperationalV2 } from "./v4Operational.js";
+import { addCategoriesCatalogMigration } from "./v4Categories.js";
+import { migrateMovementsOperationalV2 } from "./v5Operational.js";
 
 /**
  * Migrations versionadas. A versão 1 é o esquema-base (função idempotente que também
@@ -13,7 +14,8 @@ const MIGRATIONS: Array<{ version: number; name: string; up: (db: DatabaseSync) 
   { version: 1, name: "esquema-base", up: applyBaselineSchema },
   { version: 2, name: "perfis-usuario", up: addUserRoleMigration },
   { version: 3, name: "setor-origem-recebimento", up: addEquipmentOriginAndReceivedAtMigration },
-  { version: 4, name: "movimentacoes-operacionais-v2", up: migrateMovementsOperationalV2 }
+  { version: 4, name: "catalogo-categorias", up: addCategoriesCatalogMigration },
+  { version: 5, name: "movimentacoes-operacionais-v2", up: migrateMovementsOperationalV2 }
 ];
 
 export function runMigrations(db: DatabaseSync): void {

@@ -13,6 +13,7 @@ export interface CatalogEquipmentRow {
   client_uuid: string;
   name: string;
   patrimony: string | null;
+  category_id: number | null;
   category: string;
   ownership_type: EquipmentOwnership;
   condition_status: EquipmentCondition;
@@ -35,7 +36,7 @@ export interface CatalogEquipmentRow {
   updated_at: string;
 }
 
-export interface CatalogSectorRow {
+export interface CatalogNamedRow {
   id: number;
   name: string;
   is_default: number;
@@ -43,6 +44,9 @@ export interface CatalogSectorRow {
   created_at: string;
   updated_at: string;
 }
+
+export type CatalogSectorRow = CatalogNamedRow;
+export type CatalogCategoryRow = CatalogNamedRow;
 
 export interface CatalogLocationRow {
   id: number;
@@ -55,8 +59,8 @@ export interface CatalogLocationRow {
 export interface SuggestionsPayload {
   equipments: Array<{ id: number | null; name: string; patrimony: string; category?: string }>;
   sectors: Array<{ id: number | null; name: string; is_default: boolean }>;
+  categories: Array<{ id: number | null; name: string; is_default: boolean }>;
   locations: string[];
   people: string[];
-  categories: string[];
   reasons: string[];
 }

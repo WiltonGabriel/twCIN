@@ -30,7 +30,7 @@ export function MovementFlowFields({
   onCreateSector
 }: MovementFlowFieldsProps) {
   const activeSectorNames = suggestions.sectors.map((s) => s.name);
-  const categoryOptions = Array.from(new Set([...CATEGORY_PRESETS, ...suggestions.categories]));
+  const categoryOptions = Array.from(new Set([...CATEGORY_PRESETS, ...suggestions.categories.map((c) => c.name)]));
   const reasonPresets = REASON_PRESETS_BY_TYPE[form.movementType];
 
   return (

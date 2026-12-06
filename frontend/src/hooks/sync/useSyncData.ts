@@ -8,6 +8,7 @@ import {
 } from "../../offline/syncEngine";
 import type {
   AuthUser,
+  CatalogCategory,
   CatalogEquipment,
   CatalogLocation,
   CatalogSector,
@@ -17,6 +18,7 @@ import type {
   SuggestionsPayload,
   TiUser
 } from "../../types";
+import { clearAllLocalData } from "../../offline/db";
 import { createEquipmentActions } from "./equipmentActions";
 import { readLocalSnapshot } from "./localStore";
 import { createMovementActions } from "./movementActions";
@@ -31,7 +33,9 @@ export function useSyncData(
   const [movementEvents, setMovementEvents] = useState<MovementEventItem[]>([]);
   const [equipments, setEquipments] = useState<CatalogEquipment[]>([]);
   const [sectors, setSectors] = useState<CatalogSector[]>([]);
+  const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [locations, setLocations] = useState<CatalogLocation[]>([]);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [users, setUsers] = useState<TiUser[]>([]);
   const [suggestions, setSuggestions] = useState<SuggestionsPayload>({
     equipments: [],
@@ -70,11 +74,13 @@ export function useSyncData(
     setMovementEvents(snap.movementEvents);
     setEquipments(snap.equipments);
     setSectors(snap.sectors);
+    setCategories(snap.categories);
     setLocations(snap.locations);
     setUsers(snap.users);
     setSuggestions(snap.suggestions);
     setPendingCount(snap.pendingCount);
     setFailedOps(snap.failedOps);
+    setLastSyncedAt(snap.lastSyncedAt);
   }, []);
 
   const syncNow = useCallback(
@@ -190,7 +196,16 @@ export function useSyncData(
   const actionCtx = { user, syncNow, queueMutation };
   const equipmentActions = createEquipmentActions(actionCtx);
   const movementActions = createMovementActions(actionCtx);
-  const sectorActions = createSectorActions({ sectors, syncNow, queueMutation });
+  const sectorActions = createSectorActions({ sectors, categories, syncNow, queueMutation });
+
+  const resetLocalCacheAndSync = useCallback(async () => {
+    if (pendingCount > 0) {
+      throw new Error("Sincronize as alterações pendentes antes de limpar o cache local.");
+    }
+    await clearAllLocalData();
+    await loadFromLocalDb();
+    await syncNow({ manual: true });
+  }, [pendingCount, loadFromLocalDb, syncNow]);
 
   return {
     movements,
@@ -198,12 +213,15 @@ export function useSyncData(
     eventsByMovementId,
     equipments,
     sectors,
+    categories,
     locations,
     users,
     suggestions,
     online,
     pendingCount,
     failedOps,
+    lastSyncedAt,
+    resetLocalCacheAndSync,
     retryFailed,
     discardFailed,
     syncing,

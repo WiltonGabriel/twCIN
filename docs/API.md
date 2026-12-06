@@ -1,6 +1,6 @@
 # Referência da API
 
-Todas as rotas — exceto `/api/health`, `/api/settings/public`, `/api/auth/status`, `/api/auth/setup`, `/api/auth/login` e `/api/backup/restore-initial` (apenas antes do setup inicial) — exigem um cookie de sessão `HttpOnly` válido (`twcin_session`). Todos os usuários ativos da equipe de TI têm acesso operacional igualitário.
+Todas as rotas — exceto `/api/health`, `/api/settings/public`, `/api/auth/csrf`, `/api/auth/status`, `/api/auth/setup`, `/api/auth/login` e `/api/backup/restore-initial` (apenas antes do setup inicial) — exigem um cookie de sessão `HttpOnly` válido (`twcin_session`). Requisições mutáveis autenticadas (`POST`, `PUT`, `PATCH`, `DELETE`) também exigem o header `X-CSRF-Token` igual ao cookie assinado `twcin_csrf` (Double-Submit Cookie).
 
 ## Saúde e configurações da organização
 
@@ -10,6 +10,7 @@ Todas as rotas — exceto `/api/health`, `/api/settings/public`, `/api/auth/stat
 
 ## Autenticação
 
+- `GET /api/auth/csrf` — Garante e retorna `{ csrf_token }` no cookie `twcin_csrf` para envio em `X-CSRF-Token`.
 - `GET /api/auth/status` — Verifica se o setup inicial ainda é necessário (`{ needs_setup: boolean }`).
 - `POST /api/auth/setup` — Cria a primeira conta da equipe quando não há usuários cadastrados (com rate limit).
 - `POST /api/auth/login` — Autentica o usuário e define o cookie de sessão `HttpOnly` (com rate limit rigoroso).
@@ -37,12 +38,13 @@ O núcleo do twCIN controla **entradas no TI** (`entrada`), **saídas do TI** (`
 - `POST /api/movements/:id/complete` — Encerra uma movimentação como `devolvido`, `encaminhado`, `concluido` ou `cancelado`, aceitando `completed_at`, `return_person`, `return_destination`, `note`, `cancel_reason` e um `followup` opcional para criar na mesma transação uma movimentação encadeada com `parent_movement_id`.
 - `POST /api/movements/:id/return` — Atalho compatível para encerrar com `outcome: "devolvido"`.
 
-## Catálogo opcional de equipamentos, setores, locais e sugestões
+## Catálogo opcional de equipamentos, setores, categorias, locais e sugestões
 
 - `GET /api/catalogs/equipments` (`?includeInactive=true`) e `GET /api/catalogs/equipments/:id` (detalhes + movimentações vinculadas).
 - `POST /api/catalogs/equipments`, `PATCH /api/catalogs/equipments/:id`, `POST /api/catalogs/equipments/:id/return-to-owner`.
-- `GET /api/catalogs/suggestions` — Retorna `{ equipments, sectors, locations, people, categories, reasons }` combinando catálogos ativos e histórico recente para autocomplete.
+- `GET /api/catalogs/suggestions` — Retorna `{ equipments, sectors, categories, locations, people, reasons }` combinando catálogos ativos e histórico recente para autocomplete.
 - `GET/POST /api/catalogs/sectors`, `PATCH /api/catalogs/sectors/:id`
+- `GET/POST /api/catalogs/categories`, `PATCH /api/catalogs/categories/:id`
 - `GET/POST /api/catalogs/locations`, `PATCH /api/catalogs/locations/:id`
 
 ## Equipe de TI e auditoria
@@ -58,5 +60,5 @@ O núcleo do twCIN controla **entradas no TI** (`entrada`), **saídas do TI** (`
 
 ## Sincronização offline
 
-- `GET /api/sync/snapshot` — Snapshot completo (`movements`, `movement_events`, `equipments`, `sectors`, `locations`, `users`, `suggestions`, `settings`) para hidratação do `IndexedDB`.
-- `POST /api/sync` — Processa operações enfileiradas (`equipment.*`, `movement.create`, `movement.update`, `movement.confirm`, `movement.complete`, `movement.add_event`, `movement.return`, `sector.create`) com idempotência por `client_uuid` e detecção isolada de conflitos por `version`.
+- `GET /api/sync/snapshot` — Snapshot completo (`movements`, `movement_events`, `equipments`, `sectors`, `categories`, `locations`, `users`, `suggestions`, `settings`) para hidratação do `IndexedDB`.
+- `POST /api/sync` — Processa operações enfileiradas (`equipment.*`, `movement.create`, `movement.update`, `movement.confirm`, `movement.complete`, `movement.add_event`, `movement.return`, `sector.create`, `category.create`) com idempotência por `client_uuid` e detecção isolada de conflitos por `version`.

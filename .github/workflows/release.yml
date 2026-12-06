@@ -68,10 +68,10 @@ jobs:
       - name: Ajustar versão nos manifestos
         run: node scripts/set-version.mjs "${{ needs.testar.outputs.version }}"
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -82,7 +82,7 @@ jobs:
 
       - name: Metadados Docker
         id: docker_meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ env.REPO_LC }}
           tags: |
@@ -91,7 +91,7 @@ jobs:
             type=raw,value=latest
 
       - name: Compilar e publicar imagem multi-arch no GHCR
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -221,8 +221,9 @@ jobs:
             echo ""
             echo "**Windows Server (sem Docker):**"
             echo "1. Baixe \`twcin-${TAG}-win-x64.zip\` abaixo e extraia a pasta."
-            echo "2. Para testar na hora, execute \`iniciar-twcin.bat\`."
-            echo "3. Para rodar sempre como **Serviço nativo do Windows**, execute \`instalar-servico.ps1\` como Administrador."
+            echo "2. Para testar na hora, execute \`iniciar-twcin.bat\` (usa automaticamente a próxima porta livre se \`3333\` estiver ocupada)."
+            echo "3. Para rodar sempre como **Serviço nativo do Windows**, execute \`instalar-servico.ps1\` como Administrador (use \`-Port\` para outra porta)."
+            echo "4. Use \`gerenciar-servico.bat\` para parar, iniciar ou reiniciar o serviço com 1 clique."
             echo ""
             echo "**Linux sem Docker:**"
             echo "Extraia \`twcin-${TAG}-linux-x64.tar.gz\` e execute \`./iniciar-twcin.sh\` (ou \`sudo ./instalar-linux.sh\` para instalar em systemd)."
@@ -230,7 +231,7 @@ jobs:
 
       - name: Publicar Release no GitHub
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.testar.outputs.tag }}
           name: "twCIN ${{ needs.testar.outputs.tag }}"

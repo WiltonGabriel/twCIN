@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  createCategorySchema,
   createEquipmentSchema,
   createSectorSchema,
   returnToOwnerSchema,
@@ -78,6 +79,11 @@ export const syncOperationSchema = z.discriminatedUnion("type", [
     op_id: z.string().min(1),
     type: z.literal("sector.create"),
     payload: createSectorSchema
+  }),
+  z.object({
+    op_id: z.string().min(1),
+    type: z.literal("category.create"),
+    payload: createCategorySchema
   })
 ]);
 

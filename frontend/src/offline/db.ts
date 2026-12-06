@@ -1,6 +1,7 @@
 import Dexie, { type Table } from "dexie";
 import type {
   AuthUser,
+  CatalogCategory,
   CatalogEquipment,
   CatalogLocation,
   CatalogSector,
@@ -22,12 +23,14 @@ export type SyncOperationType =
   | "movement.confirm"
   | "movement.complete"
   | "movement.add_event"
-  | "sector.create";
+  | "sector.create"
+  | "category.create";
 
 export type OptimisticRecord =
   | { table: "movements"; record: MovementItem }
   | { table: "equipments"; record: CatalogEquipment }
-  | { table: "sectors"; record: CatalogSector };
+  | { table: "sectors"; record: CatalogSector }
+  | { table: "categories"; record: CatalogCategory };
 
 export interface SyncQueueEntry {
   id?: number;
@@ -60,6 +63,7 @@ class TwCinOfflineDb extends Dexie {
   movementEvents!: Table<MovementEventItem, number>;
   equipments!: Table<CatalogEquipment, string>;
   sectors!: Table<CatalogSector, number>;
+  categories!: Table<CatalogCategory, number>;
   locations!: Table<CatalogLocation, number>;
   users!: Table<TiUser, number>;
   syncQueue!: Table<SyncQueueEntry, number>;
@@ -82,6 +86,9 @@ class TwCinOfflineDb extends Dexie {
       failedOps: "++id, op_id, user_id, failed_at"
     });
     this.version(3).stores({
+      categories: "id, name, is_default"
+    });
+    this.version(4).stores({
       movements: "client_uuid, id, movement_type, status, out_at, scheduled_at, due_at",
       movementEvents: "id, movement_id, event_at"
     });
@@ -133,16 +140,15 @@ export async function saveCachedSuggestions(suggestions: SuggestionsPayload): Pr
 
 export async function getCachedSuggestions(): Promise<SuggestionsPayload> {
   const row = await offlineDb.meta.get("suggestions");
-  return (
-    (row?.value as SuggestionsPayload | undefined) ?? {
-      equipments: [],
-      sectors: [],
-      locations: [],
-      people: [],
-      categories: [],
-      reasons: []
-    }
-  );
+  const raw = row?.value as Partial<SuggestionsPayload> | undefined;
+  return {
+    equipments: raw?.equipments ?? [],
+    sectors: raw?.sectors ?? [],
+    categories: raw?.categories ?? [],
+    locations: raw?.locations ?? [],
+    people: raw?.people ?? [],
+    reasons: raw?.reasons ?? []
+  };
 }
 
 export async function clearLocalDataForLogout(userId: number): Promise<void> {
@@ -153,6 +159,7 @@ export async function clearLocalDataForLogout(userId: number): Promise<void> {
       offlineDb.movementEvents,
       offlineDb.equipments,
       offlineDb.sectors,
+      offlineDb.categories,
       offlineDb.locations,
       offlineDb.users,
       offlineDb.syncQueue,
@@ -165,6 +172,7 @@ export async function clearLocalDataForLogout(userId: number): Promise<void> {
         offlineDb.movementEvents.clear(),
         offlineDb.equipments.clear(),
         offlineDb.sectors.clear(),
+        offlineDb.categories.clear(),
         offlineDb.locations.clear(),
         offlineDb.users.clear(),
         offlineDb.meta.delete("suggestions"),
@@ -187,6 +195,7 @@ export async function clearAllLocalData(): Promise<void> {
       offlineDb.movementEvents,
       offlineDb.equipments,
       offlineDb.sectors,
+      offlineDb.categories,
       offlineDb.locations,
       offlineDb.users,
       offlineDb.syncQueue,
@@ -199,6 +208,7 @@ export async function clearAllLocalData(): Promise<void> {
         offlineDb.movementEvents.clear(),
         offlineDb.equipments.clear(),
         offlineDb.sectors.clear(),
+        offlineDb.categories.clear(),
         offlineDb.locations.clear(),
         offlineDb.users.clear(),
         offlineDb.syncQueue.clear(),

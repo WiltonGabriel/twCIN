@@ -12,7 +12,8 @@ const OPERATION_LABELS: Record<FailedOpEntry["type"], string> = {
   "movement.confirm": "Confirmação de agendamento",
   "movement.complete": "Conclusão de movimentação",
   "movement.add_event": "Atualização de etapa/nota",
-  "sector.create": "Cadastro de setor"
+  "sector.create": "Cadastro de setor",
+  "category.create": "Cadastro de categoria"
 };
 
 function describe(op: FailedOpEntry): string {

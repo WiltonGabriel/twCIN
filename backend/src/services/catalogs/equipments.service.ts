@@ -36,6 +36,37 @@ function resolveOriginFields(
   };
 }
 
+function resolveCategoryFields(
+  db: DatabaseSync,
+  categoryId: number | null | undefined,
+  categoryText: string | undefined,
+  fallbackId: number | null,
+  fallbackName: string
+): { categoryId: number | null; category: string } {
+  if (categoryId !== undefined && categoryId !== null) {
+    const row = db
+      .prepare("SELECT id, name FROM catalog_categories WHERE id = ?")
+      .get(categoryId) as { id: number; name: string } | undefined;
+    if (!row) {
+      throw new BadRequestError("Categoria informada não existe.");
+    }
+    return { categoryId: row.id, category: row.name };
+  }
+  if (categoryText !== undefined) {
+    const trimmed = categoryText.trim();
+    if (!trimmed) {
+      return { categoryId: null, category: "" };
+    }
+    const matched = db
+      .prepare("SELECT id, name FROM catalog_categories WHERE LOWER(name) = LOWER(?)")
+      .get(trimmed) as { id: number; name: string } | undefined;
+    if (matched) {
+      return { categoryId: matched.id, category: matched.name };
+    }
+    return { categoryId: null, category: trimmed };
+  }
+  return { categoryId: fallbackId, category: fallbackName };
+}
 export function listCatalogEquipments(db: DatabaseSync, includeInactive = false): CatalogEquipmentRow[] {
   const where = includeInactive ? "" : "WHERE active = 1";
   return db
@@ -67,6 +98,7 @@ export function createCatalogEquipment(
     client_uuid?: string;
     name: string;
     patrimony?: string;
+    category_id?: number | null;
     category?: string;
     ownership_type?: EquipmentOwnership;
     condition_status?: EquipmentCondition;
@@ -95,6 +127,7 @@ export function createCatalogEquipment(
   }
 
   const resolvedOrigin = resolveOriginFields(db, input.origin_sector_id, input.origin, null, "");
+  const resolvedCategory = resolveCategoryFields(db, input.category_id, input.category, null, "");
 
   if (pat) {
     const dup = db.prepare("SELECT id FROM catalog_equipments WHERE LOWER(patrimony) = LOWER(?)").get(pat);
@@ -106,15 +139,16 @@ export function createCatalogEquipment(
   return withTransaction(db, () => {
     const info = db.prepare(`
       INSERT INTO catalog_equipments (
-        client_uuid, name, patrimony, category, ownership_type, condition_status,
+        client_uuid, name, patrimony, category_id, category, ownership_type, condition_status,
         origin_sector_id, origin, received_from, received_at, reason, notes, active, version,
         created_by_id, created_by_name, updated_by_id, updated_by_name, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)
     `).run(
       clientUuid,
       input.name.trim(),
       pat,
-      input.category?.trim() || "",
+      resolvedCategory.categoryId,
+      resolvedCategory.category,
       input.ownership_type || "proprio_ti",
       input.condition_status || "disponivel",
       resolvedOrigin.originSectorId,
@@ -154,6 +188,7 @@ export function updateCatalogEquipment(
   input: {
     name?: string;
     patrimony?: string;
+    category_id?: number | null;
     category?: string;
     ownership_type?: EquipmentOwnership;
     condition_status?: EquipmentCondition;
@@ -216,6 +251,13 @@ export function updateCatalogEquipment(
     current.origin_sector_id,
     current.origin
   );
+  const resolvedCategory = resolveCategoryFields(
+    db,
+    input.category_id,
+    input.category,
+    current.category_id,
+    current.category
+  );
 
   const nextPat = input.patrimony !== undefined ? input.patrimony.trim() || null : current.patrimony;
   if (nextPat) {
@@ -233,6 +275,7 @@ export function updateCatalogEquipment(
       UPDATE catalog_equipments SET
         name = ?,
         patrimony = ?,
+        category_id = ?,
         category = ?,
         ownership_type = ?,
         condition_status = ?,
@@ -251,7 +294,8 @@ export function updateCatalogEquipment(
     `).run(
       input.name !== undefined ? input.name.trim() : current.name,
       nextPat,
-      input.category !== undefined ? input.category.trim() : current.category,
+      resolvedCategory.categoryId,
+      resolvedCategory.category,
       input.ownership_type !== undefined ? input.ownership_type : current.ownership_type,
       input.condition_status !== undefined ? input.condition_status : current.condition_status,
       resolvedOrigin.originSectorId,

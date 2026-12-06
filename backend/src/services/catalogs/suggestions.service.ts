@@ -1,8 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
+import { listCatalogCategories } from "./categories.service.js";
 import { listCatalogEquipments } from "./equipments.service.js";
 import { listCatalogLocations } from "./locations.service.js";
 import { listCatalogSectors } from "./sectors.service.js";
-import type { SuggestionsPayload } from "./types.js";
+import type { CatalogNamedRow, SuggestionsPayload } from "./types.js";
 
 const DEFAULT_CATEGORIES = [
   "Computador / Desktop",
@@ -28,6 +29,33 @@ const DEFAULT_REASONS = [
   "Devolução ao setor"
 ];
 
+function collectNamedSuggestions(
+  catalogRows: CatalogNamedRow[],
+  inactiveNames: Set<string>,
+  historicalRows: Array<{ name: string }>
+): Array<{ id: number | null; name: string; is_default: boolean }> {
+  const map = new Map<string, { id: number | null; name: string; is_default: boolean }>();
+  for (const item of catalogRows) {
+    map.set(item.name.toLowerCase(), {
+      id: item.id,
+      name: item.name,
+      is_default: item.is_default === 1
+    });
+  }
+  for (const row of historicalRows) {
+    const trimmed = row.name.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!map.has(key) && !inactiveNames.has(key)) {
+      map.set(key, { id: null, name: trimmed, is_default: false });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
+    return a.name.localeCompare(b.name, "pt-BR");
+  });
+}
+
 export function getSuggestions(db: DatabaseSync): SuggestionsPayload {
   const catEquips = listCatalogEquipments(db, false);
   const equipmentMap = new Map<string, { id: number | null; name: string; patrimony: string; category?: string }>();
@@ -49,6 +77,11 @@ export function getSuggestions(db: DatabaseSync): SuggestionsPayload {
   const inactiveSectorNames = new Set(
     (db.prepare("SELECT name FROM catalog_sectors WHERE active = 0").all() as Array<{ name: string }>).map(
       (s) => s.name.toLowerCase()
+    )
+  );
+  const inactiveCategoryNames = new Set(
+    (db.prepare("SELECT name FROM catalog_categories WHERE active = 0").all() as Array<{ name: string }>).map(
+      (c) => c.name.toLowerCase()
     )
   );
   const inactiveLocationNames = new Set(
@@ -73,16 +106,6 @@ export function getSuggestions(db: DatabaseSync): SuggestionsPayload {
     }
   }
 
-  const catSectors = listCatalogSectors(db, false);
-  const sectorMap = new Map<string, { id: number | null; name: string; is_default: boolean }>();
-  for (const sec of catSectors) {
-    sectorMap.set(sec.name.toLowerCase(), {
-      id: sec.id,
-      name: sec.name,
-      is_default: sec.is_default === 1
-    });
-  }
-
   const recentSectorRows = db
     .prepare(`
       SELECT DISTINCT sector_name AS name FROM movements WHERE sector_name != ''
@@ -95,11 +118,18 @@ export function getSuggestions(db: DatabaseSync): SuggestionsPayload {
     `)
     .all() as Array<{ name: string }>;
 
-  for (const row of recentSectorRows) {
-    if (!sectorMap.has(row.name.toLowerCase()) && !inactiveSectorNames.has(row.name.toLowerCase())) {
-      sectorMap.set(row.name.toLowerCase(), { id: null, name: row.name, is_default: false });
-    }
-  }
+  const recentCategoryRows = [
+    ...DEFAULT_CATEGORIES.map((name) => ({ name })),
+    ...(
+      db
+        .prepare(`
+          SELECT DISTINCT TRIM(category) AS name FROM catalog_equipments WHERE TRIM(category) != ''
+          UNION
+          SELECT DISTINCT TRIM(category) AS name FROM movements WHERE TRIM(category) != ''
+        `)
+        .all() as Array<{ name: string }>
+    )
+  ];
 
   const locationSet = new Set<string>();
   for (const loc of listCatalogLocations(db, false)) {
@@ -138,18 +168,6 @@ export function getSuggestions(db: DatabaseSync): SuggestionsPayload {
     peopleSet.add(row.name);
   }
 
-  const categorySet = new Set<string>(DEFAULT_CATEGORIES);
-  const catRows = db
-    .prepare(`
-      SELECT DISTINCT category AS name FROM catalog_equipments WHERE category != ''
-      UNION
-      SELECT DISTINCT category AS name FROM movements WHERE category != ''
-    `)
-    .all() as Array<{ name: string }>;
-  for (const row of catRows) {
-    categorySet.add(row.name);
-  }
-
   const reasonSet = new Set<string>(DEFAULT_REASONS);
   const reasonRows = db
     .prepare(`
@@ -164,13 +182,10 @@ export function getSuggestions(db: DatabaseSync): SuggestionsPayload {
 
   return {
     equipments: Array.from(equipmentMap.values()).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
-    sectors: Array.from(sectorMap.values()).sort((a, b) => {
-      if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
-      return a.name.localeCompare(b.name, "pt-BR");
-    }),
+    sectors: collectNamedSuggestions(listCatalogSectors(db, false), inactiveSectorNames, recentSectorRows),
+    categories: collectNamedSuggestions(listCatalogCategories(db, false), inactiveCategoryNames, recentCategoryRows),
     locations: Array.from(locationSet).sort((a, b) => a.localeCompare(b, "pt-BR")),
     people: Array.from(peopleSet).sort((a, b) => a.localeCompare(b, "pt-BR")),
-    categories: Array.from(categorySet).sort((a, b) => a.localeCompare(b, "pt-BR")),
     reasons: Array.from(reasonSet)
   };
 }

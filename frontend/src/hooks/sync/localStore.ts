@@ -59,26 +59,31 @@ export function optimisticEquipmentCondition(mov: MovementItem): EquipmentCondit
 }
 
 export async function readLocalSnapshot(userId: number) {
-  const [m, ev, eq, sec, loc, usr, sug, cachedSettings, pend, failed] = await Promise.all([
+  const [m, ev, eq, sec, cat, loc, usr, sug, cachedSettings, pend, failed, lastSyncRow] = await Promise.all([
     offlineDb.movements.toArray(),
     offlineDb.movementEvents.toArray(),
     offlineDb.equipments.toArray(),
     offlineDb.sectors.toArray(),
+    offlineDb.categories.toArray(),
     offlineDb.locations.toArray(),
     offlineDb.users.toArray(),
     getCachedSuggestions(),
     getCachedSettings(),
     getPendingSyncCount(userId),
-    listFailedOps(userId)
+    listFailedOps(userId),
+    offlineDb.meta.get("lastSyncAt")
   ]);
 
   m.sort((x, y) => y.out_at.localeCompare(x.out_at) || y.id - x.id);
   ev.sort((x, y) => x.event_at.localeCompare(y.event_at) || x.id - y.id);
   eq.sort((x, y) => y.updated_at.localeCompare(x.updated_at));
-  sec.sort((x, y) => {
-    if (x.is_default !== y.is_default) return y.is_default - x.is_default;
-    return x.name.localeCompare(y.name, "pt-BR");
-  });
+  const sortNamed = <T extends { is_default: number; name: string }>(arr: T[]) =>
+    arr.sort((x, y) => {
+      if (x.is_default !== y.is_default) return y.is_default - x.is_default;
+      return x.name.localeCompare(y.name, "pt-BR");
+    });
+  sortNamed(sec);
+  sortNamed(cat);
   loc.sort((x, y) => x.name.localeCompare(y.name, "pt-BR"));
 
   return {
@@ -86,11 +91,13 @@ export async function readLocalSnapshot(userId: number) {
     movementEvents: ev,
     equipments: eq,
     sectors: sec,
+    categories: cat,
     locations: loc,
     users: usr,
     suggestions: sug,
     cachedSettings,
     pendingCount: pend,
-    failedOps: failed
+    failedOps: failed,
+    lastSyncedAt: typeof lastSyncRow?.value === "string" ? lastSyncRow.value : null
   };
 }

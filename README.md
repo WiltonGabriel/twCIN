@@ -1,7 +1,7 @@
 # twCIN
 
 ![Node.js](https://img.shields.io/badge/Node.js-24%2B-339933?logo=node.js&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.8%2B-3178C6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![SQLite](https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED?logo=docker&logoColor=white)
@@ -16,18 +16,18 @@ O **twCIN** foi desenhado especificamente para a rotina de uma equipe enxuta de 
 
 ## Principais recursos
 
-- **Painel operacional (`Painel`):** visão imediata do que está **no TI aguardando atendimento**, do que está **fora/emprestado com setores**, compromissos dos próximos 7 dias, alertas de atraso e busca global instantânea.
+- **Painel operacional (`Painel`):** visão imediata do que está **no TI aguardando atendimento**, do que está **fora/emprestado com setores**, compromissos dos próximos dias, alertas de atraso e busca global instantânea.
 - **Movimentações unificadas e sem burocracia (`Movimentações`):**
   - Registra **Entrada no TI**, **Saída do TI** (empréstimo ou entrega fixa) e **Transferência entre setores/locais** em segundos — com ou sem equipamento previamente cadastrado no catálogo.
   - **Motivo em destaque** (com sugestões rápidas por tipo), categoria, patrimônio e número de série opcionais.
   - **Ciclo de vida no mesmo registro**: entradas evoluem por etapas (`Recebido no TI` → `Em análise` → `Em manutenção` → `Aguardando` → `Pronto`) e encerram como `Devolvido`, `Encaminhado` (com criação opcional de movimentação vinculada) ou `Concluído`.
   - **Gaveta de detalhes completa**: trajetória cronológica (`movement_events`), adição rápida de notas/etapas e lista de movimentações relacionadas.
-- **Calendário operacional (`Calendário`):** visão **Mensal** e **Semana/Agenda** diferenciando visualmente movimentações realizadas (borda sólida), agendamentos futuros e devoluções previstas (borda tracejada) e atrasos, com criação rápida direto na data selecionada e confirmação com registro da data efetiva.
-- **Acervo e Dossiê por Departamento (`Acervo & Setores`):** visão consolidada por setor (itens do setor no TI, equipamentos da TI com o setor, agendamentos e histórico completo com **Dossiê PDF**) + catálogo opcional de equipamentos recorrentes.
-- **PWA offline-first, PDFs, auditoria e backups (`Configurações`):**
-  - Cache local `IndexedDB` (Dexie v3), fila offline por usuário e resolução de conflitos.
+- **Calendário operacional (`Calendário`):** visão **Mensal** e **Semana/Agenda** diferenciando visualmente movimentações realizadas (borda sólida), agendamentos futuros e devoluções previstas (borda tracejada) e atrasos, com criação rápida direto na data selecionada e agenda em PDF.
+- **Inventário e Dossiê por Departamento (`Inventário`):** visão consolidada por setor (itens do setor no TI, equipamentos da TI com o setor, agendamentos e histórico completo com **Dossiê PDF**) + catálogo opcional de equipamentos e categorias.
+- **PWA offline-first, PDFs, auditoria e backups:**
+  - Cache local `IndexedDB` (Dexie), fila offline por usuário e resolução de conflitos.
   - Comprovantes individuais e relatórios imprimíveis em PDF com assinatura e logotipo institucional.
-  - Tema claro/escuro/sistema acessível, trilha imutável em `audit_logs`, exportação CSV e backup/restauração atômica `.db`.
+  - Segurança com sessão `HttpOnly`/`SameSite=Lax`, proteção CSRF (`twcin_csrf` + `X-CSRF-Token`), trilha imutável em `audit_logs`, exportação CSV e backup/restauração atômica `.db`. Veja dimensionamento em [docs/DEPLOY.md](docs/DEPLOY.md#5-limites-concorrência-e-dimensionamento).
 
 ---
 
@@ -57,21 +57,23 @@ tar -xzf twcin-vX.Y.Z-linux-x64.tar.gz
 cd twcin-vX.Y.Z-linux-x64
 ```
 
-2. **Para testar na hora:** execute `./iniciar-twcin.sh`.
-3. **Para rodar sempre como serviço (`systemd`):** execute `sudo ./instalar-linux.sh` (programa em `/opt/twcin`, dados em `/var/lib/twcin`).
+2. **Para testar na hora:** execute `./iniciar-twcin.sh` (escolhe automaticamente a próxima porta livre se `3333` já estiver ocupada).
+3. **Para rodar sempre como serviço (`systemd`):** execute `sudo ./instalar-linux.sh` (programa em `/opt/twcin`, dados e `twcin.env` em `/var/lib/twcin`; use `TWCIN_PORT=3400 sudo -E ./instalar-linux.sh` se precisar mudar a porta) e gerencie com `sudo systemctl stop|restart|status twcin`.
 
 ### 3. Windows / Windows Server (sem Docker)
 
 1. Baixe **`twcin-vX.Y.Z-win-x64.zip`** na página de **Releases** e extraia em uma pasta (o pacote já traz o runtime Node.js e o wrapper de serviço embutidos).
-2. **Para testar na hora (portátil):** dê dois cliques em **`iniciar-twcin.bat`** e acesse **`http://localhost:3333`**.
+2. **Para testar na hora (portátil):** dê dois cliques em **`iniciar-twcin.bat`** e acesse a URL exibida no console (padrão **`http://localhost:3333`**; se estiver ocupada, sobe automaticamente na próxima porta livre).
 3. **Para rodar sempre como Serviço do Windows Server:** abra o PowerShell **como Administrador** dentro da pasta extraída e execute:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\instalar-servico.ps1
 ```
 
-- Programa instalado em `C:\Program Files\twCIN` e dados/backups isolados em `C:\ProgramData\twCIN`.
-- Adicione `-OpenFirewall` se quiser liberar automaticamente a porta TCP `3333` na rede privada/domínio.
+- Programa instalado em `C:\Program Files\twCIN` e dados/backups/configuração (`twcin.env`) isolados em `C:\ProgramData\twCIN`.
+- Adicione `-OpenFirewall` para liberar a porta na rede privada/domínio e use `-Port 3400` se a porta `3333` já estiver em uso no servidor (o instalador verifica antes de registrar).
+- **Para parar, iniciar ou reiniciar em 1 clique:** dê dois cliques em **`gerenciar-servico.bat`** (ou use `services.msc` / `Stop-Service twCIN`).
+- Para atualizar no futuro sem perder o banco nem a porta configurada, extraia o novo `.zip` e rode `instalar-servico.ps1` novamente.
 
 ---
 
@@ -111,19 +113,31 @@ Veja detalhes completos em [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) e [.agen
 # Verificação de tipos (backend e frontend)
 npm run typecheck
 
-# Testes unitários e de integração (API SQLite + motor offline Dexie)
+# Testes unitários e de integração (API SQLite, CSRF + componentes React e motor offline)
 npm test
 
 # Build de produção (backend + frontend PWA)
 npm run build
 
-# Teste E2E no navegador Chrome real contra o servidor de produção
+# Teste E2E no navegador Chrome real + auditoria de acessibilidade (axe-core WCAG 2.1 AA)
 npm run test:e2e
 
 # Empacotamento local (gera em release/)
 npm run package:win
 npm run package:linux
 ```
+
+### Publicando um novo Release
+
+1. Atualize a versão e o [CHANGELOG.md](CHANGELOG.md) seguindo SemVer (`MAJOR.MINOR.PATCH`, ex.: `npm run version:sync -- 2.0.0`).
+2. Envie via Pull Request para `main`, crie e envie a tag:
+
+```bash
+git tag -a v2.0.0 -m "twCIN v2.0.0"
+git push origin v2.0.0
+```
+
+O workflow `.github/workflows/release.yml` valida todos os testes, publica a imagem multi-arch no GHCR e anexa os pacotes de **Windows Server (`.zip`)** e **Linux (`.tar.gz`)** com `SHA256SUMS.txt` automaticamente no GitHub Release.
 
 ---
 
@@ -133,24 +147,25 @@ O projeto segue rigorosamente o Princípio de Responsabilidade Única (SRP), org
 
 ```text
 twCIN/
+├── .github/                  # Workflows (CI, CodeQL, Release), Dependabot, templates e políticas
 ├── backend/src/
-│   ├── config/, security/    # Env, auth JWT/HttpOnly, senha scrypt, audit_logs
+│   ├── config/, security/    # Env, porta, auth JWT/HttpOnly, CSRF, scrypt, audit_logs
 │   ├── db/migrations/        # Esquema-base idempotente e migrações versionadas
 │   ├── routes/, schemas/     # Rotas Fastify finas e contratos Zod por entidade
 │   └── services/
-│       ├── catalogs/         # Equipamentos, setores, locais e sugestões
+│       ├── catalogs/         # Equipamentos, setores, categorias, locais e sugestões
 │       └── movements/        # Queries, mutações, ciclo de vida e eventos
 ├── frontend/src/
 │   ├── components/           # Subpastas por domínio: layout, common, movements,
 │   │                         # painel, movimentacoes, calendar, acervo, pdf, settings
-│   ├── hooks/sync/           # Estado offline-first e ações por entidade (Dexie v3)
+│   ├── hooks/sync/           # Estado offline-first e ações por entidade (Dexie)
 │   ├── offline/, pages/      # Banco IndexedDB, sync engine e páginas enxutas
 │   └── styles/, theme/       # Tokens claro/escuro, layout responsivo e overlays
 ├── deploy/                   # Scripts de execução e serviço (Windows Server, Linux, Caddy)
 ├── docs/                     # Arquitetura, API, Implantação e Guia de Contribuição
-├── scripts/                  # Dev runner, versionamento, empacotador e teste E2E
+├── scripts/                  # Dev runner, versionamento, empacotador e teste E2E (Chrome + axe-core)
 ├── .agents.md                # Guia técnico e invariantes para agentes de IA
-├── CHANGELOG.md              # Histórico de versões e mudanças em desenvolvimento
+├── CHANGELOG.md              # Histórico de versões e notas de release
 ├── Dockerfile                # Imagem Docker multi-stage não-root com healthcheck
 └── docker-compose.yml        # Stack pronta com volume persistente e HTTPS opcional
 ```
@@ -162,6 +177,8 @@ twCIN/
 - **Referência da API:** [docs/API.md](docs/API.md)
 - **Guia de Implantação (Docker, Windows Server e Linux):** [docs/DEPLOY.md](docs/DEPLOY.md)
 - **Diretrizes de Contribuição e Git Workflow:** [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)
+- **Política de Segurança:** [.github/SECURITY.md](.github/SECURITY.md)
+- **Código de Conduta:** [.github/CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md)
 - **Notas de Versão:** [CHANGELOG.md](CHANGELOG.md)
 
 ## Mantenedores e licença

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,6 +9,7 @@ import { afterEach, describe, it } from "node:test";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import type { EnvConfig } from "../src/config/env.js";
+import { listenWithPortPolicy } from "../src/config/listen.js";
 import { runMigrations } from "../src/db/migrations/index.js";
 import { runScheduledBackup } from "../src/services/backup.service.js";
 
@@ -28,8 +30,15 @@ function createTestEnv(overrides?: Partial<EnvConfig>): EnvConfig {
 
 function extractCookie(setCookieHeader: string | string[] | undefined): string {
   assert.ok(setCookieHeader, "Cookie de sessão deve ser definido");
-  const raw = Array.isArray(setCookieHeader) ? setCookieHeader[0] : setCookieHeader;
-  return raw.split(";")[0];
+  const list = Array.isArray(setCookieHeader) ? setCookieHeader : [setCookieHeader];
+  return list.map((raw) => raw.split(";")[0]).join("; ");
+}
+
+function authHeaders(cookieHeader: string): Record<string, string> {
+  const csrfMatch = cookieHeader.match(/(?:^|;\s*)twcin_csrf=([^;]+)/);
+  return csrfMatch
+    ? { cookie: cookieHeader, "x-csrf-token": decodeURIComponent(csrfMatch[1]) }
+    : { cookie: cookieHeader };
 }
 
 async function loginAndCompleteFirstPassword(
@@ -50,7 +59,7 @@ async function loginAndCompleteFirstPassword(
     const changeRes = await app.inject({
       method: "POST",
       url: "/api/auth/change-password",
-      headers: { cookie: firstCookie },
+      headers: authHeaders(firstCookie),
       payload: { current_password: currentPassword, new_password: newPassword }
     });
     assert.equal(changeRes.statusCode, 200);
@@ -142,7 +151,7 @@ describe("twCIN API", () => {
     const blockedEquip = await app.inject({
       method: "GET",
       url: "/api/catalogs/equipments",
-      headers: { cookie: initialCookie }
+      headers: authHeaders(initialCookie)
     });
     assert.equal(blockedEquip.statusCode, 403);
     assert.equal(blockedEquip.json().code, "PASSWORD_CHANGE_REQUIRED");
@@ -150,7 +159,7 @@ describe("twCIN API", () => {
     const samePassRes = await app.inject({
       method: "POST",
       url: "/api/auth/change-password",
-      headers: { cookie: initialCookie },
+      headers: authHeaders(initialCookie),
       payload: { current_password: "test-password-123", new_password: "test-password-123" }
     });
     assert.equal(samePassRes.statusCode, 400);
@@ -158,7 +167,7 @@ describe("twCIN API", () => {
     const changeRes = await app.inject({
       method: "POST",
       url: "/api/auth/change-password",
-      headers: { cookie: initialCookie },
+      headers: authHeaders(initialCookie),
       payload: { current_password: "test-password-123", new_password: "nova-senha-segura-99" }
     });
     assert.equal(changeRes.statusCode, 200);
@@ -168,14 +177,14 @@ describe("twCIN API", () => {
     const staleRes = await app.inject({
       method: "GET",
       url: "/api/auth/me",
-      headers: { cookie: initialCookie }
+      headers: authHeaders(initialCookie)
     });
     assert.equal(staleRes.statusCode, 401);
 
     const allowedEquip = await app.inject({
       method: "GET",
       url: "/api/catalogs/equipments",
-      headers: { cookie: freshCookie }
+      headers: authHeaders(freshCookie)
     });
     assert.equal(allowedEquip.statusCode, 200);
 
@@ -211,7 +220,7 @@ describe("twCIN API", () => {
     const createEqRes = await app.inject({
       method: "POST",
       url: "/api/catalogs/equipments",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         name: "Notebook Recepção 02",
         ownership_type: "terceiro",
@@ -233,7 +242,7 @@ describe("twCIN API", () => {
     const missingNameRes = await app.inject({
       method: "POST",
       url: "/api/movements",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         movement_type: "saida",
         equipment_id: eq.id,
@@ -247,7 +256,7 @@ describe("twCIN API", () => {
     const blockedMovRes = await app.inject({
       method: "POST",
       url: "/api/movements",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         movement_type: "saida",
         equipment_id: eq.id,
@@ -262,7 +271,7 @@ describe("twCIN API", () => {
     const patchEqRes = await app.inject({
       method: "PATCH",
       url: `/api/catalogs/equipments/${eq.id}`,
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         condition_status: "disponivel",
         expected_version: eq.version
@@ -274,7 +283,7 @@ describe("twCIN API", () => {
     const movRes = await app.inject({
       method: "POST",
       url: "/api/movements",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         movement_type: "saida",
         equipment_id: eq.id,
@@ -289,7 +298,7 @@ describe("twCIN API", () => {
     const detailsRes = await app.inject({
       method: "GET",
       url: `/api/catalogs/equipments/${eq.id}`,
-      headers: { cookie }
+      headers: authHeaders(cookie)
     });
     assert.equal(detailsRes.statusCode, 200);
     assert.equal(detailsRes.json().item.condition_status, "emprestado", "situação atualizada pela saída");
@@ -298,7 +307,7 @@ describe("twCIN API", () => {
     const auditRes = await app.inject({
       method: "GET",
       url: `/api/audit?entity=catalog_equipment&entity_id=${eq.id}`,
-      headers: { cookie }
+      headers: authHeaders(cookie)
     });
     assert.equal(auditRes.statusCode, 200);
     // CREATE + STATUS_CHANGE manual + STATUS_CHANGE automático da saída
@@ -320,7 +329,7 @@ describe("twCIN API", () => {
     const syncRes1 = await app.inject({
       method: "POST",
       url: "/api/sync",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         operations: [
           {
@@ -347,7 +356,7 @@ describe("twCIN API", () => {
     const syncResDup = await app.inject({
       method: "POST",
       url: "/api/sync",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         operations: [
           {
@@ -370,7 +379,7 @@ describe("twCIN API", () => {
     const retRes = await app.inject({
       method: "POST",
       url: `/api/movements/${createdMov.id}/return`,
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {}
     });
     assert.equal(retRes.statusCode, 200);
@@ -380,7 +389,7 @@ describe("twCIN API", () => {
     const syncConflictRes = await app.inject({
       method: "POST",
       url: "/api/sync",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         operations: [
           {
@@ -401,7 +410,7 @@ describe("twCIN API", () => {
     const syncSectorRes = await app.inject({
       method: "POST",
       url: "/api/sync",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         operations: [
           {
@@ -448,7 +457,7 @@ describe("twCIN API", () => {
     const createNoForceRes = await app.inject({
       method: "POST",
       url: "/api/users",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         full_name: "Técnico Dois",
         username: "tecnico2",
@@ -471,7 +480,7 @@ describe("twCIN API", () => {
     const revokeRes = await app.inject({
       method: "POST",
       url: `/api/users/${user2Id}/revoke-sessions`,
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {}
     });
     assert.equal(revokeRes.statusCode, 200);
@@ -479,14 +488,14 @@ describe("twCIN API", () => {
     const afterRevoke = await app.inject({
       method: "GET",
       url: "/api/catalogs/equipments",
-      headers: { cookie: cookie2 }
+      headers: authHeaders(cookie2)
     });
     assert.equal(afterRevoke.statusCode, 401);
 
     const disableRes = await app.inject({
       method: "PATCH",
       url: `/api/users/${user2Id}`,
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: { active: false }
     });
     assert.equal(disableRes.statusCode, 200);
@@ -501,7 +510,7 @@ describe("twCIN API", () => {
     const svgReject = await app.inject({
       method: "PATCH",
       url: "/api/settings",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         logo_data_url: "data:image/svg+xml;base64,PHN2Zz48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+PC9zdmc+"
       }
@@ -511,7 +520,7 @@ describe("twCIN API", () => {
     const pngValid = await app.inject({
       method: "PATCH",
       url: "/api/settings",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: {
         app_name: "twCIN Custom",
         org_name: "Minha Organização",
@@ -535,7 +544,7 @@ describe("twCIN API", () => {
     const invalidColor = await app.inject({
       method: "PATCH",
       url: "/api/settings",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: { brand_color: "red" }
     });
     assert.equal(invalidColor.statusCode, 400);
@@ -543,7 +552,7 @@ describe("twCIN API", () => {
     const svgBgReject = await app.inject({
       method: "PATCH",
       url: "/api/settings",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: { bg_image_data_url: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" }
     });
     assert.equal(svgBgReject.statusCode, 400);
@@ -566,7 +575,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
   }
 
   async function call(method: "GET" | "POST" | "PATCH", url: string, payload?: unknown) {
-    const res = await app!.inject({ method, url, headers: { cookie }, payload: payload as any });
+    const res = await app!.inject({ method, url, headers: authHeaders(cookie), payload: payload as any });
     return { status: res.statusCode, body: res.json() };
   }
 
@@ -859,9 +868,9 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     await setup();
     const tokenCopiado = cookie;
 
-    const logout = await app!.inject({ method: "POST", url: "/api/auth/logout", headers: { cookie: tokenCopiado } });
+    const logout = await app!.inject({ method: "POST", url: "/api/auth/logout", headers: authHeaders(tokenCopiado) });
     assert.equal(logout.statusCode, 200);
-    const reuso = await app!.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: tokenCopiado } });
+    const reuso = await app!.inject({ method: "GET", url: "/api/auth/me", headers: authHeaders(tokenCopiado) });
     assert.equal(reuso.statusCode, 401, "token não vale mais depois do logout");
 
     const login1 = await app!.inject({
@@ -876,7 +885,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     });
     const c1 = extractCookie(login1.headers["set-cookie"]);
     const c2 = extractCookie(login2.headers["set-cookie"]);
-    await app!.inject({ method: "POST", url: "/api/auth/logout-all", headers: { cookie: c1 } });
+    await app!.inject({ method: "POST", url: "/api/auth/logout-all", headers: authHeaders(c1) });
     const outro = await app!.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: c2 } });
     assert.equal(outro.statusCode, 401);
   });
@@ -907,7 +916,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     const errada = await app!.inject({
       method: "POST",
       url: "/api/backup",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: { password: "senha-errada" }
     });
     assert.equal(errada.statusCode, 400);
@@ -915,7 +924,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     const ok = await app!.inject({
       method: "POST",
       url: "/api/backup",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: { password: "tecnico1-nova-senha-2026" }
     });
     assert.equal(ok.statusCode, 200);
@@ -1024,7 +1033,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     const settingsRes = await app!.inject({
       method: "PATCH",
       url: "/api/settings",
-      headers: { cookie: colleagueCookie },
+      headers: authHeaders(colleagueCookie),
       payload: { org_name: "TI Colégio Isaac Newton" }
     });
     assert.equal(settingsRes.statusCode, 200);
@@ -1032,7 +1041,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     const backupRes = await app!.inject({
       method: "POST",
       url: "/api/backup",
-      headers: { cookie: colleagueCookie },
+      headers: authHeaders(colleagueCookie),
       payload: { password: "senha-colega-2026" }
     });
     assert.equal(backupRes.statusCode, 200);
@@ -1040,7 +1049,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     const renameRes = await app!.inject({
       method: "PATCH",
       url: `/api/users/${colleagueId}`,
-      headers: { cookie: colleagueCookie },
+      headers: authHeaders(colleagueCookie),
       payload: { full_name: "Colega TI Atualizado" }
     });
     assert.equal(renameRes.statusCode, 200);
@@ -1094,7 +1103,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     const backupRes = await app!.inject({
       method: "POST",
       url: "/api/backup",
-      headers: { cookie },
+      headers: authHeaders(cookie),
       payload: { password: "tecnico1-nova-senha-2026" }
     });
     assert.equal(backupRes.statusCode, 200);
@@ -1276,6 +1285,190 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
       fs.rmSync(tmpBackupDir, { recursive: true, force: true });
     }
   });
+
+  it("cadastra, edita e sincroniza categorias com vínculo automático e renomeação em equipamentos", async () => {
+    await setup();
+
+    const catRes = await call("POST", "/api/catalogs/categories", { name: "Notebook", is_default: true });
+    assert.equal(catRes.status, 201);
+    const catId = catRes.body.item.id as number;
+    assert.equal(catRes.body.item.is_default, 1);
+
+    const dupRes = await call("POST", "/api/catalogs/categories", { name: "notebook" });
+    assert.equal(dupRes.status, 409);
+
+    const eqById = await call("POST", "/api/catalogs/equipments", {
+      name: "Latitude 5430",
+      category_id: catId
+    });
+    assert.equal(eqById.status, 201);
+    assert.equal(eqById.body.item.category_id, catId);
+    assert.equal(eqById.body.item.category, "Notebook");
+
+    const eqByName = await call("POST", "/api/catalogs/equipments", {
+      name: "ThinkPad E14",
+      category: "  notebook  "
+    });
+    assert.equal(eqByName.status, 201);
+    assert.equal(eqByName.body.item.category_id, catId);
+    assert.equal(eqByName.body.item.category, "Notebook");
+
+    const renameRes = await call("PATCH", `/api/catalogs/categories/${catId}`, { name: "Notebooks" });
+    assert.equal(renameRes.status, 200);
+    assert.equal(renameRes.body.item.name, "Notebooks");
+
+    const eqsAfterRename = await call("GET", "/api/catalogs/equipments");
+    assert.equal(eqsAfterRename.status, 200);
+    for (const eq of eqsAfterRename.body.items as Array<{ category_id: number; category: string }>) {
+      assert.equal(eq.category_id, catId);
+      assert.equal(eq.category, "Notebooks");
+    }
+
+    const syncCatRes = await call("POST", "/api/sync", {
+      operations: [
+        { op_id: "op-cat-1", type: "category.create", payload: { name: "Projetor", is_default: false } },
+        { op_id: "op-cat-2", type: "category.create", payload: { name: "projetor", is_default: false } }
+      ]
+    });
+    assert.equal(syncCatRes.status, 200);
+    assert.equal(syncCatRes.body.results[0].status, "applied");
+    assert.equal(syncCatRes.body.results[1].status, "applied");
+    assert.equal(syncCatRes.body.results[0].record.id, syncCatRes.body.results[1].record.id);
+    assert.ok(
+      (syncCatRes.body.snapshot.catalog_categories as Array<{ name: string }>).some((c) => c.name === "Projetor")
+    );
+
+    const deactivate = await call("PATCH", `/api/catalogs/categories/${catId}`, { active: false });
+    assert.equal(deactivate.status, 200);
+    const activeOnly = await call("GET", "/api/catalogs/categories");
+    assert.equal(
+      (activeOnly.body.items as Array<{ id: number }>).some((c) => c.id === catId),
+      false
+    );
+    const withInactive = await call("GET", "/api/catalogs/categories?includeInactive=true");
+    assert.equal(
+      (withInactive.body.items as Array<{ id: number }>).some((c) => c.id === catId),
+      true
+    );
+  });
+
+  it("falha em porta ocupada no modo serviço e faz fallback automático no modo portátil", async () => {
+    const blocker = net.createServer();
+    await new Promise<void>((resolve, reject) => {
+      blocker.once("error", reject);
+      blocker.listen(0, "127.0.0.1", () => resolve());
+    });
+
+    const address = blocker.address();
+    assert.ok(address && typeof address === "object");
+    const busyPort = address.port;
+
+    const failFastApp = (await buildApp({ env: createTestEnv({ port: busyPort }) })).app;
+    try {
+      await assert.rejects(
+        () =>
+          listenWithPortPolicy(failFastApp, {
+            port: busyPort,
+            host: "127.0.0.1",
+            autoFallback: false,
+            envFilePath: "twcin.env"
+          }),
+        (err: unknown) => {
+          const e = err as Error & { code?: string };
+          assert.equal(e.code, "EADDRINUSE");
+          assert.match(e.message, /já está sendo usada/);
+          assert.match(e.message, /twcin\.env/);
+          return true;
+        }
+      );
+
+      const fallbackApp = (await buildApp({ env: createTestEnv({ port: busyPort }) })).app;
+      app = fallbackApp;
+
+      const bound = await listenWithPortPolicy(fallbackApp, {
+        port: busyPort,
+        host: "127.0.0.1",
+        autoFallback: true
+      });
+      assert.ok(bound.port > busyPort);
+      assert.equal(bound.fallbackFrom, busyPort);
+    } finally {
+      await failFastApp.close();
+      await new Promise<void>((resolve, reject) => {
+        blocker.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+  });
+
+  it("bloqueia rotas mutáveis autenticadas sem X-CSRF-Token válido ou com cookie forjado", async () => {
+    await setup();
+    const sessionOnly = cookie
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith("twcin_session="))!;
+    assert.ok(sessionOnly);
+
+    const noHeader = await app!.inject({
+      method: "POST",
+      url: "/api/catalogs/sectors",
+      headers: { cookie },
+      payload: { name: "Sem CSRF" }
+    });
+    assert.equal(noHeader.statusCode, 403);
+    assert.equal(noHeader.json().code, "CSRF_INVALID");
+
+    const invalidHeader = await app!.inject({
+      method: "PATCH",
+      url: "/api/settings",
+      headers: { cookie, "x-csrf-token": "token-invalido" },
+      payload: { org_name: "Invasão" }
+    });
+    assert.equal(invalidHeader.statusCode, 403);
+    assert.equal(invalidHeader.json().code, "CSRF_INVALID");
+
+    const forgedUnsigned = `${"a".repeat(48)}.${"b".repeat(64)}`;
+    const cookieTossing = await app!.inject({
+      method: "POST",
+      url: "/api/backup",
+      headers: {
+        cookie: `${sessionOnly}; twcin_csrf=${forgedUnsigned}`,
+        "x-csrf-token": forgedUnsigned
+      },
+      payload: { password: "tecnico1-nova-senha-2026" }
+    });
+    assert.equal(cookieTossing.statusCode, 403);
+    assert.equal(cookieTossing.json().code, "CSRF_INVALID");
+
+    // Reemissão via /api/auth/csrf para sessão existente funciona normalmente
+    const csrfRes = await app!.inject({
+      method: "GET",
+      url: "/api/auth/csrf",
+      headers: { cookie: sessionOnly }
+    });
+    assert.equal(csrfRes.statusCode, 200);
+    const csrfToken = csrfRes.json().csrf_token as string;
+    assert.ok(csrfToken.includes("."));
+
+    const allowed = await app!.inject({
+      method: "POST",
+      url: "/api/catalogs/sectors",
+      headers: {
+        cookie: `${sessionOnly}; twcin_csrf=${csrfToken}`,
+        "x-csrf-token": csrfToken
+      },
+      payload: { name: "Com CSRF" }
+    });
+    assert.equal(allowed.statusCode, 201);
+
+    const logoutRes = await app!.inject({
+      method: "POST",
+      url: "/api/auth/logout",
+      headers: authHeaders(cookie)
+    });
+    assert.equal(logoutRes.statusCode, 200);
+    const setCookies = ([] as string[]).concat(logoutRes.headers["set-cookie"] || []);
+    assert.ok(setCookies.some((c) => c.startsWith("twcin_csrf=;")));
+  });
 });
 
 describe("twCIN API — fluxo operacional v2", () => {
@@ -1290,7 +1483,7 @@ describe("twCIN API — fluxo operacional v2", () => {
   }
 
   async function call(method: "GET" | "POST" | "PATCH", url: string, payload?: unknown) {
-    const res = await app!.inject({ method, url, headers: { cookie }, payload: payload as any });
+    const res = await app!.inject({ method, url, headers: authHeaders(cookie), payload: payload as any });
     return { status: res.statusCode, body: res.json() };
   }
 

@@ -11,6 +11,7 @@ export function applyBaselineSchema(db: DatabaseSync): void {
       password_hash TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1,
       role TEXT NOT NULL DEFAULT 'admin',
+      permissions_json TEXT,
       must_change_password INTEGER NOT NULL DEFAULT 0,
       token_version INTEGER NOT NULL DEFAULT 1,
       last_login_at TEXT,
@@ -25,11 +26,21 @@ export function applyBaselineSchema(db: DatabaseSync): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS catalog_categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      is_default INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS catalog_equipments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       client_uuid TEXT,
       name TEXT NOT NULL,
       patrimony TEXT UNIQUE,
+      category_id INTEGER REFERENCES catalog_categories(id) ON DELETE SET NULL,
       category TEXT NOT NULL DEFAULT '',
       ownership_type TEXT NOT NULL DEFAULT 'proprio_ti',
       condition_status TEXT NOT NULL DEFAULT 'disponivel',
@@ -45,6 +56,9 @@ export function applyBaselineSchema(db: DatabaseSync): void {
       created_by_name TEXT NOT NULL DEFAULT '',
       updated_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       updated_by_name TEXT NOT NULL DEFAULT '',
+      owner_returned_at TEXT,
+      owner_received_by TEXT NOT NULL DEFAULT '',
+      owner_returned_by_name TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -151,16 +165,20 @@ export function applyBaselineSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
   `);
 
+  ensureColumn(db, "users", "permissions_json", "TEXT");
   ensureColumn(db, "users", "must_change_password", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "users", "token_version", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "users", "last_login_at", "TEXT");
   ensureColumn(db, "users", "password_changed_at", "TEXT");
 
   ensureColumn(db, "catalog_equipments", "client_uuid", "TEXT");
+  ensureColumn(db, "catalog_equipments", "category_id", "INTEGER REFERENCES catalog_categories(id) ON DELETE SET NULL");
   ensureColumn(db, "catalog_equipments", "ownership_type", "TEXT NOT NULL DEFAULT 'proprio_ti'");
   ensureColumn(db, "catalog_equipments", "condition_status", "TEXT NOT NULL DEFAULT 'disponivel'");
+  ensureColumn(db, "catalog_equipments", "origin_sector_id", "INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL");
   ensureColumn(db, "catalog_equipments", "origin", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "catalog_equipments", "received_from", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "catalog_equipments", "received_at", "TEXT");
   ensureColumn(db, "catalog_equipments", "reason", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "catalog_equipments", "notes", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "catalog_equipments", "version", "INTEGER NOT NULL DEFAULT 1");
@@ -168,6 +186,9 @@ export function applyBaselineSchema(db: DatabaseSync): void {
   ensureColumn(db, "catalog_equipments", "created_by_name", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "catalog_equipments", "updated_by_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL");
   ensureColumn(db, "catalog_equipments", "updated_by_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "catalog_equipments", "owner_returned_at", "TEXT");
+  ensureColumn(db, "catalog_equipments", "owner_received_by", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "catalog_equipments", "owner_returned_by_name", "TEXT NOT NULL DEFAULT ''");
 
   ensureColumn(db, "movements", "due_at", "TEXT");
   ensureColumn(db, "movements", "category", "TEXT NOT NULL DEFAULT ''");
@@ -190,11 +211,6 @@ export function applyBaselineSchema(db: DatabaseSync): void {
   ensureColumn(db, "movements", "parent_movement_id", "INTEGER REFERENCES movements(id) ON DELETE SET NULL");
   ensureColumn(db, "movements", "cancelled_at", "TEXT");
   ensureColumn(db, "movements", "cancel_reason", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "catalog_equipments", "origin_sector_id", "INTEGER REFERENCES catalog_sectors(id) ON DELETE SET NULL");
-  ensureColumn(db, "catalog_equipments", "received_at", "TEXT");
-  ensureColumn(db, "catalog_equipments", "owner_returned_at", "TEXT");
-  ensureColumn(db, "catalog_equipments", "owner_received_by", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "catalog_equipments", "owner_returned_by_name", "TEXT NOT NULL DEFAULT ''");
 
   const missingUuids = db
     .prepare("SELECT id FROM catalog_equipments WHERE client_uuid IS NULL OR client_uuid = ''")
@@ -208,6 +224,7 @@ export function applyBaselineSchema(db: DatabaseSync): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_equip_client_uuid ON catalog_equipments(client_uuid);
     CREATE INDEX IF NOT EXISTS idx_equip_condition ON catalog_equipments(condition_status, ownership_type);
     CREATE INDEX IF NOT EXISTS idx_equip_origin_sector ON catalog_equipments(origin_sector_id);
+    CREATE INDEX IF NOT EXISTS idx_equip_category ON catalog_equipments(category_id);
     CREATE INDEX IF NOT EXISTS idx_movement_events_mov ON movement_events(movement_id, event_at ASC, id ASC);
     CREATE INDEX IF NOT EXISTS idx_movements_type_status ON movements(movement_type, status);
     CREATE INDEX IF NOT EXISTS idx_movements_scheduled ON movements(scheduled_at);

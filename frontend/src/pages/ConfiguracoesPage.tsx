@@ -25,6 +25,7 @@ import type { PwaInstallState } from "../hooks/usePwaInstall";
 import type { FailedOpEntry } from "../offline/db";
 import type {
   AuthUser,
+  CatalogCategory,
   CatalogEquipment,
   CatalogLocation,
   CatalogSector,
@@ -59,6 +60,7 @@ interface ConfiguracoesPageProps {
   equipments: CatalogEquipment[];
   movements: MovementItem[];
   sectors: CatalogSector[];
+  categories: CatalogCategory[];
   locations: CatalogLocation[];
   suggestions: SuggestionsPayload;
   online: boolean;
@@ -69,6 +71,7 @@ interface ConfiguracoesPageProps {
   onRetryFailed: (id: number, overwrite: boolean) => Promise<void>;
   onDiscardFailed: (id: number) => Promise<void>;
   onCreateSector: (payload: { name: string; is_default?: boolean }) => Promise<CatalogSector>;
+  onCreateCategory: (payload: { name: string; is_default?: boolean }) => Promise<CatalogCategory>;
   onRefresh: () => Promise<void>;
   onChangeTheme: (pref: ThemePreference) => void;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<AuthUser>;
@@ -91,7 +94,7 @@ const NAV_GROUPS: Array<{
   {
     label: "Operação & TI",
     items: [
-      { id: "cadastros", label: "Setores e Locais", hint: "Departamentos e salas", icon: MapPin },
+      { id: "cadastros", label: "Setores, Categorias e Locais", hint: "Departamentos, categorias e salas", icon: MapPin },
       { id: "organizacao", label: "Organização e Regras", hint: "Nome, logo e prazo padrão", icon: Building2 },
       { id: "equipe", label: "Equipe de TI", hint: "Contas da equipe", icon: Users }
     ]
@@ -121,6 +124,7 @@ export function ConfiguracoesPage({
   equipments,
   movements,
   sectors,
+  categories,
   locations,
   suggestions,
   online,
@@ -131,6 +135,7 @@ export function ConfiguracoesPage({
   onRetryFailed,
   onDiscardFailed,
   onCreateSector,
+  onCreateCategory,
   onRefresh,
   onChangeTheme,
   onChangePassword,
@@ -216,10 +221,12 @@ export function ConfiguracoesPage({
             {subTab === "cadastros" && (
               <CadastrosPanel
                 sectors={sectors}
+                categories={categories}
                 locations={locations}
                 suggestions={suggestions}
                 online={online}
                 onCreateSector={onCreateSector}
+                onCreateCategory={onCreateCategory}
                 onRefresh={onRefresh}
               />
             )}
