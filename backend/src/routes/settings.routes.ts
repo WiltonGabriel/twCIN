@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import { updateSettingsSchema } from "../schemas/index.js";
-import { requireAdmin } from "../security/auth.js";
+import { requirePermission } from "../security/permissions.js";
 import { getPublicSettings, updatePublicSettings } from "../services/settings.service.js";
 
 export function registerSettingsRoutes(
@@ -13,7 +13,10 @@ export function registerSettingsRoutes(
     return { settings: getPublicSettings(db) };
   });
 
-  app.patch("/api/settings", { preHandler: [requireAuth, requireAdmin] }, async (request) => {
+  app.patch(
+    "/api/settings",
+    { preHandler: [requireAuth, requirePermission("instituicao")] },
+    async (request) => {
     const input = updateSettingsSchema.parse(request.body);
     const settings = updatePublicSettings(db, input, request.currentUser!, request.ip);
     return { settings };

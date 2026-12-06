@@ -1,0 +1,112 @@
+/* Native dialog scroll containment + smooth top-layer entry/exit */
+dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-behavior: allow-discrete;
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(0.97) translateY(4px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0.1s;
+  }
+}
+
+dialog[open] {
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1) translateY(0);
+    @starting-style {
+      transform: scale(0.97) translateY(4px);
+    }
+  }
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+dialog::backdrop {
+  background-color: rgba(2, 6, 23, 0);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0.1s;
+  }
+}
+
+dialog[open]::backdrop {
+  background-color: rgba(2, 6, 23, 0.55);
+  @starting-style {
+    background-color: rgba(2, 6, 23, 0);
+  }
+}
+
+/* Gaveta lateral deslizante à direita */
+dialog.tw-drawer {
+  inset-block: 0;
+  inset-inline-end: 0;
+  inset-inline-start: auto;
+  margin: 0;
+  width: min(100vw, 560px);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: none;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateX(24px);
+  }
+}
+
+dialog.tw-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateX(0);
+    @starting-style {
+      transform: translateX(24px);
+    }
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  dialog.print-dialog {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  dialog.print-dialog::backdrop {
+    display: none !important;
+  }
+}

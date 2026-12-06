@@ -10,8 +10,8 @@ import Fastify, { LogController, type FastifyHttpOptions, type FastifyInstance }
 import { ZodError } from "zod";
 import type { EnvConfig } from "./config/env.js";
 import { openDatabase } from "./db/connection.js";
-import { runMigrations } from "./db/migrations.js";
-import { seedInitialData } from "./db/seed.js";
+import { runMigrations } from "./db/migrations/index.js";
+import { applyAdminPasswordReset, seedInitialData } from "./db/seed.js";
 import { registerAuditRoutes } from "./routes/audit.routes.js";
 import { registerAuthRoutes } from "./routes/auth.routes.js";
 import { registerBackupRoutes } from "./routes/backup.routes.js";
@@ -53,6 +53,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
 
   runMigrations(db);
   seedInitialData(db, env);
+  applyAdminPasswordReset(db, env);
 
   const serverOptions: FastifyHttpOptions<http.Server> = {
     logger: options.logger ?? false,
@@ -110,7 +111,6 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   });
 
   await app.register(cookie);
-  registerCsrfProtection(app, env.jwtSecret);
 
   await app.register(rateLimit, {
     global: true,
@@ -121,6 +121,8 @@ export async function buildApp(options: BuildAppOptions): Promise<{
       error: "Muitas requisições. Aguarde antes de tentar novamente."
     })
   });
+
+  registerCsrfProtection(app, env.jwtSecret);
 
   app.setErrorHandler((err, _request, reply) => {
     if (err instanceof ZodError) {
@@ -187,7 +189,11 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   registerAuditRoutes(app, db, requireAuth);
   registerSettingsRoutes(app, db, requireAuth);
   registerSyncRoutes(app, db, requireAuth);
-  registerBackupRoutes(app, db, requireAuth);
+  registerBackupRoutes(app, db, requireAuth, {
+    backupDir: env.backupDir,
+    autoBackupHours: env.autoBackupHours,
+    autoBackupRetain: env.autoBackupRetain
+  });
 
   if (env.serveFrontend) {
     registerStaticFrontend(app, resolveFrontendDir(env));

@@ -8,14 +8,37 @@ export interface SectorFilterOption {
 const norm = (value: string | null | undefined) => (value || "").trim().toLowerCase();
 
 export function matchMovementSector(
-  m: Pick<MovementItem, "sector_id" | "sector_name">,
+  m: Pick<
+    MovementItem,
+    | "sector_id"
+    | "sector_name"
+    | "department_sector_id"
+    | "department_name"
+    | "origin_sector_id"
+    | "origin_name"
+    | "destination_sector_id"
+    | "destination_name"
+  >,
   sector: SectorFilterOption
 ): boolean {
-  if (sector.id && sector.id > 0 && m.sector_id === sector.id) {
+  if (
+    sector.id &&
+    sector.id > 0 &&
+    (m.department_sector_id === sector.id ||
+      m.origin_sector_id === sector.id ||
+      m.destination_sector_id === sector.id ||
+      m.sector_id === sector.id)
+  ) {
     return true;
   }
   const target = norm(sector.name);
-  return Boolean(target) && norm(m.sector_name) === target;
+  if (!target) return false;
+  return (
+    norm(m.department_name) === target ||
+    norm(m.origin_name) === target ||
+    norm(m.destination_name) === target ||
+    norm(m.sector_name) === target
+  );
 }
 
 export function matchEquipmentSector(
@@ -29,6 +52,8 @@ export function matchEquipmentSector(
   if (!target) return false;
   return norm(eq.origin) === target || norm(eq.received_from) === target;
 }
+
+const IGNORED_SECTOR_NAMES = new Set(["setor de ti", "não informado"]);
 
 export function collectSectorFilterOptions(
   sectors: CatalogSector[],
@@ -44,14 +69,22 @@ export function collectSectorFilterOptions(
     }
   }
   for (const m of movements) {
-    const key = norm(m.sector_name);
-    if (key && !map.has(key)) {
-      map.set(key, { id: m.sector_id && m.sector_id > 0 ? m.sector_id : null, name: m.sector_name.trim() });
+    const candidates: Array<{ id: number | null | undefined; name: string | undefined }> = [
+      { id: m.department_sector_id, name: m.department_name },
+      { id: m.origin_sector_id, name: m.origin_name },
+      { id: m.destination_sector_id, name: m.destination_name },
+      { id: m.sector_id, name: m.sector_name }
+    ];
+    for (const c of candidates) {
+      const key = norm(c.name);
+      if (key && !IGNORED_SECTOR_NAMES.has(key) && !map.has(key)) {
+        map.set(key, { id: c.id && c.id > 0 ? c.id : null, name: (c.name || "").trim() });
+      }
     }
   }
   for (const eq of equipments) {
     const key = norm(eq.origin);
-    if (key && !map.has(key)) {
+    if (key && !IGNORED_SECTOR_NAMES.has(key) && !map.has(key)) {
       map.set(key, {
         id: eq.origin_sector_id && eq.origin_sector_id > 0 ? eq.origin_sector_id : null,
         name: eq.origin.trim()

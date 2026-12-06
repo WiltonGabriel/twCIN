@@ -261,8 +261,8 @@ try {
     console.log(`a11y [${screenLabel}]: 0 críticas/sérias (outras: ${other.length})`);
   };
 
-  // 3. Setup inicial pela interface real no navegador + auditoria axe-core
-  await cdp.waitFor(`document.querySelector('input[autocomplete="name"]')`);
+  // 3. Setup inicial pela interface real no navegador (usuário padrão admin) + axe-core
+  await cdp.waitFor(`document.querySelector('input[name="confirm_password"]')`);
   await runAxeAudit("Setup Inicial");
   await cdp.eval(`(() => {
     const setVal = (el, val) => {
@@ -270,39 +270,67 @@ try {
       setter.call(el, val);
       el.dispatchEvent(new Event('input', { bubbles: true }));
     };
-    setVal(document.querySelector('input[autocomplete="name"]'), 'Admin E2E');
-    setVal(document.querySelector('input[autocomplete="username"]'), 'admine2e');
-    setVal(document.querySelector('input[autocomplete="new-password"]'), 'SenhaE2E2026');
+    setVal(document.querySelector('input[name="password"]'), 'SenhaE2E2026');
+    setVal(document.querySelector('input[name="confirm_password"]'), 'SenhaE2E2026');
   })()`);
   await new Promise((r) => setTimeout(r, 80));
   await cdp.eval(`document.querySelector('form button[type="submit"]').click()`);
 
-  // 4. Valida carregamento do AppShell após login + navegação e axe-core nas principais telas
-  await cdp.waitFor(`document.body.innerText.includes('Admin E2E') && document.body.innerText.includes('Por Setor')`);
-  await runAxeAudit("Início");
-
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Equipamentos')).click()`);
-  await cdp.waitFor(`document.body.innerText.includes('Devolvidos ao dono')`);
-  await runAxeAudit("Equipamentos");
-
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Movimentações')).click()`);
-  await cdp.waitFor(`document.body.innerText.includes('Nova movimentação')`);
-  await runAxeAudit("Movimentações");
-
+  // 4. Valida carregamento do AppShell após login, registro rápido de Entrada, gaveta, navegação e axe-core
+  await cdp.waitFor(`document.body.innerText.includes('Administrador') && document.body.innerText.includes('Calendário')`);
+  await runAxeAudit("Painel");
   await cdp.eval(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Nova movimentação')).click()`);
   await cdp.waitFor(`document.querySelector('dialog[open]')`);
-  await new Promise((r) => setTimeout(r, 250));
   await runAxeAudit("Modal Nova Movimentação");
-  await cdp.eval(`document.querySelector('dialog[open] button[aria-label="Fechar"]').click()`);
-  await cdp.waitFor(`!document.querySelector('dialog[open]')`);
+  await cdp.eval(`(() => {
+    const setVal = (el, val) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const dlg = document.querySelector('dialog[open]');
+    const inputs = dlg.querySelectorAll('input[type="text"], input:not([type])');
+    setVal(inputs[0], 'PC Sala 09 E2E');
+    const reasonBtn = Array.from(dlg.querySelectorAll('button')).find(b => b.textContent.includes('Problema em sala de aula'));
+    if (reasonBtn) reasonBtn.click();
+  })()`);
+  await new Promise((r) => setTimeout(r, 80));
+  await cdp.eval(`document.querySelector('dialog[open] button[type="submit"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('PC Sala 09 E2E') && document.body.textContent.includes('Trajetória e atualizações')`);
+  await cdp.eval(`document.querySelector('dialog.tw-drawer button[aria-label="Fechar detalhes"]').click()`);
 
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Por Setor')).click()`);
-  await cdp.waitFor(`document.body.innerText.includes('Por Setor (Dossiê)')`);
-  await runAxeAudit("Por Setor");
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="movimentacoes"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('PC Sala 09 E2E')`);
+  await runAxeAudit("Movimentações");
 
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Configurações')).click()`);
-  await cdp.waitFor(`document.body.innerText.includes('Cadastros') && document.body.innerText.includes('Aparência')`);
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="calendario"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('Calendário operacional')`);
+  await runAxeAudit("Calendário");
+
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="inventario"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('Do setor atualmente no TI')`);
+  await runAxeAudit("Inventário");
+
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="cadastros"]').click()`);
+  await cdp.waitFor(`document.body.innerText.includes('Setores de destino') && document.body.innerText.includes('Categorias de equipamentos')`);
+  await runAxeAudit("Cadastros");
+
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="equipe"]').click()`);
+  await cdp.waitFor(`document.body.innerText.includes('Conta principal') && document.body.innerText.includes('Acesso:')`);
+  await runAxeAudit("Equipe");
+
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="auditoria"]').click()`);
+  await cdp.waitFor(`document.body.innerText.includes('Trilha imutável') && document.body.innerText.includes('Gerar PDF')`);
+  await runAxeAudit("Auditoria");
+
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="configuracoes"]').click()`);
+  await cdp.waitFor(`document.body.innerText.includes('Instituição') && document.body.innerText.includes('Sincronização') && document.body.innerText.includes('Backup') && document.body.innerText.includes('Sobre')`);
   await runAxeAudit("Configurações");
+
+  // Testa recolher e expandir barra lateral
+  await cdp.eval(`document.querySelector('button[aria-label="Recolher barra lateral"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('button[aria-label="Expandir barra lateral"]'))`);
+  await cdp.eval(`document.querySelector('button[aria-label="Expandir barra lateral"]').click()`);
 
   assert.equal(cdp.errors.length, 0, `Erros JS inesperados no navegador: ${cdp.errors.join("; ")}`);
 

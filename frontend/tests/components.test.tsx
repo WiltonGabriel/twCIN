@@ -1,9 +1,11 @@
 import "./setupDom";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { CategorySelector } from "../src/components/SectorSelector";
-import { EquipamentosPage } from "../src/pages/EquipamentosPage";
+import { CategorySelector } from "../src/components/common/SectorSelector";
+import { MovementFormModal } from "../src/components/movements/MovementFormModal";
+import { AcervoSetoresPage } from "../src/pages/AcervoSetoresPage";
 import { LoginPage } from "../src/pages/LoginPage";
 import { MovimentacoesPage } from "../src/pages/MovimentacoesPage";
 import { ApiError } from "../src/services/api";
@@ -76,10 +78,8 @@ function makeLocation(overrides?: Partial<CatalogLocation>): CatalogLocation {
     id: 1,
     name: "Sala 104",
     sector_id: 1,
-    sector_name: "Secretaria Acadêmica",
     active: 1,
     created_at: NOW,
-    updated_at: NOW,
     ...overrides
   };
 }
@@ -89,24 +89,39 @@ function makeMovement(overrides?: Partial<MovementItem>): MovementItem {
     id: 10,
     client_uuid: "mov-uuid-10",
     document_code: "MOV-0010",
-    movement_type: "emprestimo",
+    movement_type: "saida",
     equipment_id: 2,
     equipment_name: "Projetor Epson",
     patrimony: "PAT-200",
+    category: "Projetor",
+    serial_number: "",
+    origin_sector_id: null,
+    origin_name: "Setor de TI",
+    origin_location: "",
+    destination_sector_id: 1,
+    destination_name: "Secretaria Acadêmica",
+    destination_location: "Auditório",
+    department_sector_id: 1,
+    department_name: "Secretaria Acadêmica",
     sector_id: 1,
     sector_name: "Secretaria Acadêmica",
     install_location: "Auditório",
+    contact_person: "Maria",
     received_by: "Maria",
-    status: "ativo",
+    reason: "Empréstimo para evento ou aula",
     notes: "",
+    status: "em_uso",
+    is_permanent: 0,
+    version: 1,
     out_at: NOW,
     due_at: "2020-01-01T23:59:59.000Z",
+    scheduled_at: null,
     returned_at: null,
+    completed_at: null,
     registered_by_id: 1,
     registered_by_name: "Técnico",
     returned_to_id: null,
     returned_to_name: null,
-    version: 1,
     created_at: NOW,
     updated_at: NOW,
     ...overrides
@@ -118,7 +133,8 @@ const emptySuggestions: SuggestionsPayload = {
   sectors: [],
   categories: [],
   locations: ["Balcão Central"],
-  people: ["João"]
+  people: ["João"],
+  reasons: ["Problema em sala de aula", "Empréstimo para evento ou aula"]
 };
 
 const publicSettings: PublicSettings = {
@@ -128,13 +144,7 @@ const publicSettings: PublicSettings = {
   org_document: "",
   org_contact: "",
   loan_term_footer: "",
-  logo_data_url: "",
-  theme_preset: "cin",
-  brand_color: "#002d6b",
-  accent_color: "#c81018",
-  bg_color: "",
-  bg_image_data_url: "",
-  bg_overlay_opacity: 85
+  logo_data_url: ""
 };
 
 describe("twCIN Frontend — testes de componentes e interação", () => {
@@ -146,7 +156,7 @@ describe("twCIN Frontend — testes de componentes e interação", () => {
     cleanup();
   });
 
-  it("MovimentacoesPage: abre modal de nova movimentação, bloqueia item em manutenção e envia payload", async () => {
+  it("MovementFormModal: bloqueia item indisponível na saída e envia payload completo", async () => {
     const created: unknown[] = [];
     const eqOk = makeEquipment({ id: 1, client_uuid: "eq-1", name: "Latitude 5430", patrimony: "PAT-01" });
     const eqMaint = makeEquipment({
@@ -159,228 +169,184 @@ describe("twCIN Frontend — testes de componentes e interação", () => {
     const sector = makeSector({ id: 5, name: "Coordenação" });
 
     render(
-      <MovimentacoesPage
-        items={[]}
+      <MovementFormModal
+        open
+        initial={{ mode: "create", initialType: "saida" }}
         equipments={[eqOk, eqMaint]}
+        movements={[]}
         sectors={[sector]}
         locations={[makeLocation({ id: 1, name: "Sala 201", sector_id: 5 })]}
         suggestions={emptySuggestions}
-        online
         loanDefaultDays={7}
+        onCreateSector={async (p) => makeSector({ id: 9, name: p.name })}
         onCreate={async (payload) => {
           created.push(payload);
+          return undefined;
         }}
         onUpdate={async () => {}}
-        onReturn={async () => {}}
-        onCreateSector={async (p) => makeSector({ id: 9, name: p.name })}
-        onPrintSingle={() => {}}
-        onPrintList={() => {}}
-        onOpenAudit={() => {}}
+        onClose={() => {}}
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Nova movimentação/i }));
     const dialog = screen.getByRole("dialog", { name: /Nova movimentação/i });
-
-    const equipInput = within(dialog).getByLabelText(/Equipamento/i);
+    const equipInput = within(dialog).getByLabelText(/Item \/ equipamento/i);
     fireEvent.focus(equipInput);
 
     const maintOption = within(dialog).getByRole("option", { name: /Switch Defeito/i });
-    assert.equal(maintOption.hasAttribute("disabled"), true);
+    assert.equal(maintOption.getAttribute("aria-disabled"), "true");
 
     const okOption = within(dialog).getByRole("option", { name: /Latitude 5430/i });
-    fireEvent.click(okOption);
+    fireEvent.click(within(okOption).getByRole("button"));
 
-    const sectorTrigger = within(dialog).getByRole("button", { name: /Setor de destino/i });
+    const sectorTrigger = within(dialog).getByRole("button", { name: /Departamento \/ destino/i });
     fireEvent.click(sectorTrigger);
     fireEvent.click(within(dialog).getByRole("option", { name: "Coordenação" }));
 
-    const locInput = within(dialog).getByLabelText(/Local de instalação/i);
-    fireEvent.change(locInput, { target: { value: "Sala 201" } });
+    fireEvent.change(within(dialog).getByLabelText(/Local \/ sala de destino/i), { target: { value: "Sala 201" } });
+    fireEvent.change(within(dialog).getByLabelText(/Motivo/i), {
+      target: { value: "Empréstimo para aula" }
+    });
 
-    fireEvent.click(within(dialog).getByRole("button", { name: /Registrar saída/i }));
+    fireEvent.submit(within(dialog).getByRole("button", { name: /Registrar movimentação/i }).closest("form")!);
 
     await waitFor(() => assert.equal(created.length, 1));
-    assert.deepEqual(
-      {
-        equipment_id: (created[0] as Record<string, unknown>).equipment_id,
-        equipment_name: (created[0] as Record<string, unknown>).equipment_name,
-        sector_id: (created[0] as Record<string, unknown>).sector_id,
-        sector_name: (created[0] as Record<string, unknown>).sector_name,
-        install_location: (created[0] as Record<string, unknown>).install_location
-      },
-      {
-        equipment_id: 1,
-        equipment_name: "Latitude 5430",
-        sector_id: 5,
-        sector_name: "Coordenação",
-        install_location: "Sala 201"
-      }
-    );
+    const sent = created[0] as Record<string, unknown>;
+    assert.equal(sent.equipment_id, 1);
+    assert.equal(sent.equipment_name, "Latitude 5430");
+    assert.equal(sent.destination_name, "Coordenação");
+    assert.equal(sent.destination_location, "Sala 201");
+    assert.equal(sent.reason, "Empréstimo para aula");
   });
 
-  it("MovimentacoesPage: filtra atrasados, exibe erro ao falhar devolução e confirma devolução", async () => {
+  it("MovimentacoesPage: filtra abas e tipos e dispara ação de devolução rápida", async () => {
     const returned: string[] = [];
-    let shouldFail = true;
-
     const overdueMov = makeMovement({
       id: 10,
       client_uuid: "mov-overdue",
       document_code: "MOV-0010",
       equipment_name: "Projetor Atrasado",
-      sector_name: "Auditório"
+      sector_name: "Auditório",
+      destination_name: "Auditório"
     });
-    const onTimeMov = makeMovement({
+    const scheduledMov = makeMovement({
       id: 11,
-      client_uuid: "mov-ontime",
+      client_uuid: "mov-sched",
       document_code: "MOV-0011",
-      equipment_name: "Monitor Em Dia",
-      due_at: "2099-01-01T23:59:59.000Z"
+      movement_type: "entrada",
+      equipment_name: "Notebook Agendado",
+      status: "agendado",
+      scheduled_at: "2099-01-01T14:00:00.000Z"
     });
 
     render(
       <MovimentacoesPage
-        items={[overdueMov, onTimeMov]}
+        items={[overdueMov, scheduledMov]}
         equipments={[]}
         sectors={[makeSector({ id: 1, name: "Auditório" })]}
-        locations={[]}
-        suggestions={emptySuggestions}
-        online={false}
-        loanDefaultDays={7}
-        onCreate={async () => {}}
-        onUpdate={async () => {}}
-        onReturn={async (item) => {
-          if (shouldFail) throw new Error("Falha simulada ao devolver");
+        onNewMovement={() => {}}
+        onSelectMovement={() => {}}
+        onQuickConfirm={async () => {}}
+        onQuickReturn={async (item) => {
           returned.push(item.document_code);
         }}
-        onCreateSector={async (p) => makeSector({ name: p.name })}
         onPrintSingle={() => {}}
         onPrintList={() => {}}
-        onOpenAudit={() => {}}
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /^Atrasados \(1\)$/i }));
     assert.ok(screen.getByText("Projetor Atrasado"));
-    assert.equal(screen.queryByText("Monitor Em Dia"), null);
+    assert.equal(screen.queryByText("Notebook Agendado"), null);
 
-    fireEvent.click(screen.getByRole("button", { name: /Registrar devolução/i }));
-    const confirmDialog = screen.getByRole("dialog", { name: /Registrar devolução\?/i });
-
-    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Confirmar" }));
-    await waitFor(() => {
-      assert.ok(within(confirmDialog).getByRole("alert").textContent?.includes("Falha simulada ao devolver"));
-    });
-
-    shouldFail = false;
-    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Confirmar" }));
+    fireEvent.click(screen.getByRole("button", { name: /Devolver/i }));
     await waitFor(() => assert.deepEqual(returned, ["MOV-0010"]));
 
-    fireEvent.click(screen.getByRole("tab", { name: "Registros" }));
-    assert.ok(screen.getByText(/Você está offline/i));
+    fireEvent.click(screen.getByRole("tab", { name: /Agendadas/i }));
+    assert.ok(screen.getByText("Notebook Agendado"));
+    assert.equal(screen.queryByText("Projetor Atrasado"), null);
   });
 
   it("CategorySelector: busca, autocompleta, confirma criação em modal e trata erro de criação", async () => {
-    let selectedValue = "";
     let failCreate = true;
     const createdNames: string[] = [];
 
     const Wrapper = () => {
+      const [selectedValue, setSelectedValue] = useState("");
       return (
         <div>
-          <label htmlFor="cat-test">Categoria</label>
+          <label htmlFor="cat-select">Categoria</label>
           <CategorySelector
-            id="cat-test"
+            id="cat-select"
             value={selectedValue}
             onChange={(next) => {
-              selectedValue = next;
+              setSelectedValue(next);
             }}
-            categories={[
-              makeCategory({ id: 1, name: "Notebook", is_default: 1 }),
-              makeCategory({ id: 2, name: "Projetor" })
-            ]}
-            suggestedNames={["Periférico"]}
-            onCreateCategory={async ({ name }) => {
-              if (failCreate) throw new Error("Categoria duplicada");
-              createdNames.push(name);
-              return makeCategory({ id: 3, name });
+            categories={[makeCategory({ id: 1, name: "Notebook", is_default: 1 }), makeCategory({ id: 2, name: "Monitor" })]}
+            suggestedNames={["Projetor"]}
+            onCreateCategory={async (payload) => {
+              if (failCreate) throw new Error("Falha ao criar categoria");
+              createdNames.push(payload.name);
+              return makeCategory({ id: 9, name: payload.name });
             }}
           />
         </div>
       );
     };
 
-    const { rerender } = render(<Wrapper />);
-
+    render(<Wrapper />);
     fireEvent.click(screen.getByRole("button", { name: "Categoria" }));
-    fireEvent.change(screen.getByLabelText(/Pesquisar categoria/i), { target: { value: "proj" } });
-    assert.ok(screen.getByRole("option", { name: "Projetor" }));
+    fireEvent.change(screen.getByPlaceholderText("Pesquisar categoria..."), { target: { value: "mon" } });
+    assert.ok(screen.getByRole("option", { name: "Monitor" }));
     assert.equal(screen.queryByRole("option", { name: /Notebook/i }), null);
 
-    fireEvent.click(screen.getByRole("option", { name: /Digitar manualmente/i }));
-    const manualInput = screen.getByLabelText("Categoria");
-    fireEvent.change(manualInput, { target: { value: "Perif" } });
-    selectedValue = "Perif";
-    rerender(<Wrapper />);
-
-    assert.ok(screen.getByRole("button", { name: "Periférico" }));
-
+    fireEvent.change(screen.getByPlaceholderText("Pesquisar categoria..."), { target: { value: "Perif" } });
+    fireEvent.click(screen.getByRole("option", { name: /Usar .*Perif.* manualmente/i }));
     fireEvent.click(screen.getByRole("button", { name: /Criar categoria/i }));
+
     const confirmModal = screen.getByRole("dialog", { name: /Confirmar criação de categoria/i });
     fireEvent.click(within(confirmModal).getByRole("button", { name: /Sim, criar categoria/i }));
-
-    await waitFor(() => {
-      assert.ok(within(confirmModal).getByRole("alert").textContent?.includes("Categoria duplicada"));
-    });
+    await waitFor(() => assert.ok(within(confirmModal).getByRole("alert").textContent?.includes("Falha ao criar categoria")));
 
     failCreate = false;
     fireEvent.click(within(confirmModal).getByRole("button", { name: /Sim, criar categoria/i }));
     await waitFor(() => assert.deepEqual(createdNames, ["Perif"]));
   });
 
-  it("EquipamentosPage: filtra por categoria e cadastra equipamento novo", async () => {
+  it("Inventário: alterna para catálogo de equipamentos e cadastra equipamento com Categoria", async () => {
     const created: Array<Record<string, unknown>> = [];
-    const eq1 = makeEquipment({ id: 1, client_uuid: "e1", name: "ThinkPad X1", category_id: 1, category: "Notebook" });
-    const eq2 = makeEquipment({ id: 2, client_uuid: "e2", name: "Epson L3250", category_id: 2, category: "Impressora" });
-
     render(
-      <EquipamentosPage
-        equipments={[eq1, eq2]}
-        movements={[]}
+      <AcervoSetoresPage
         sectors={[makeSector({ id: 1, name: "TI" })]}
-        categories={[
-          makeCategory({ id: 1, name: "Notebook", is_default: 1 }),
-          makeCategory({ id: 2, name: "Impressora" })
-        ]}
+        equipments={[makeEquipment({ id: 1, name: "ThinkPad X1", category: "Notebook" })]}
+        movements={[]}
         suggestions={emptySuggestions}
-        onCreate={async (payload) => {
+        onSelectMovement={() => {}}
+        onMoveEquipment={() => {}}
+        onCreateEquipment={async (payload) => {
           created.push(payload);
         }}
-        onUpdate={async () => {}}
+        onUpdateEquipment={async () => {}}
         onReturnToOwner={async () => {}}
         onCreateSector={async (p) => makeSector({ id: 8, name: p.name })}
-        onCreateCategory={async (p) => makeCategory({ id: 8, name: p.name })}
-        onOpenAudit={() => {}}
-        onPrintReport={() => {}}
-        onPrintReceipt={() => {}}
+        onPrintDossier={() => {}}
+        onPrintEquipmentReport={() => {}}
+        onPrintEquipmentReceipt={() => {}}
       />
     );
 
-    fireEvent.change(screen.getByLabelText("Filtrar por categoria"), { target: { value: "Impressora" } });
-    assert.ok(screen.getByText("Epson L3250"));
-    assert.equal(screen.queryByText("ThinkPad X1"), null);
+    fireEvent.click(screen.getByRole("tab", { name: /Catálogo opcional/i }));
+    assert.ok(screen.getByText("ThinkPad X1"));
 
     fireEvent.click(screen.getByRole("button", { name: /Novo equipamento/i }));
     const modal = screen.getByRole("dialog", { name: /Novo equipamento/i });
-    fireEvent.change(within(modal).getByLabelText(/^Nome/i), { target: { value: "Dell U2422H" } });
-    fireEvent.click(within(modal).getByRole("button", { name: "Cadastrar" }));
+    const inputs = within(modal).getAllByRole("textbox");
+    fireEvent.change(inputs[0], { target: { value: "Dell U2422H" } });
+    fireEvent.submit(within(modal).getByRole("button", { name: "Cadastrar" }).closest("form")!);
 
     await waitFor(() => assert.equal(created.length, 1));
     assert.equal(created[0].name, "Dell U2422H");
-    assert.equal(created[0].category, "Notebook");
   });
 
-  it("LoginPage: valida senha inicial curta e exibe erro retornado pela API no login", async () => {
+  it("LoginPage: fixa usuário admin no setup inicial, valida senhas e exibe erro no login", async () => {
     let setupCalls = 0;
     const { rerender } = render(
       <LoginPage
@@ -394,9 +360,12 @@ describe("twCIN Frontend — testes de componentes e interação", () => {
       />
     );
 
-    fireEvent.change(screen.getByLabelText(/Seu nome completo/i), { target: { value: "Admin TI" } });
-    fireEvent.change(screen.getByLabelText(/Usuário/i), { target: { value: "adminti" } });
-    fireEvent.change(screen.getByLabelText(/Senha/i), { target: { value: "123" } });
+    const userInput = screen.getByLabelText(/Usuário principal/i) as HTMLInputElement;
+    assert.equal(userInput.value, "admin");
+    assert.equal(userInput.readOnly, true);
+
+    fireEvent.change(screen.getByLabelText(/^Senha \(mín\. 8 caracteres\)/i), { target: { value: "123" } });
+    fireEvent.change(screen.getByLabelText(/Confirmar senha/i), { target: { value: "123" } });
     fireEvent.submit(screen.getByRole("button", { name: /Criar primeiro usuário/i }).closest("form")!);
 
     await waitFor(() => {
@@ -423,5 +392,54 @@ describe("twCIN Frontend — testes de componentes e interação", () => {
     await waitFor(() => {
       assert.ok(screen.getByRole("alert").textContent?.includes("Usuário ou senha inválidos."));
     });
+  });
+
+  it("Equipe (UsuariosPage): exibe selo Conta principal em @admin e checkboxes Acesso:", async () => {
+    const { UsuariosPage } = await import("../src/pages/UsuariosPage");
+    render(
+      <UsuariosPage
+        users={[
+          {
+            id: 1,
+            full_name: "Administrador",
+            username: "admin",
+            role: "admin",
+            permissions: {
+              painel: true,
+              movimentacoes: true,
+              calendario: true,
+              inventario: true,
+              cadastros: true,
+              equipe: true,
+              auditoria: true,
+              instituicao: true,
+              backup: true
+            },
+            active: 1,
+            must_change_password: 0,
+            last_login_at: NOW,
+            password_changed_at: NOW,
+            created_at: NOW,
+            updated_at: NOW
+          }
+        ]}
+        currentUser={{
+          id: 1,
+          username: "admin",
+          full_name: "Administrador",
+          role: "admin",
+          must_change_password: false,
+          last_login_at: NOW
+        }}
+        online
+        onRefresh={async () => {}}
+      />
+    );
+
+    assert.ok(screen.getByRole("heading", { name: "Equipe" }));
+    assert.ok(screen.getByText("Conta principal"));
+    assert.ok(screen.getAllByText(/Acesso:/i).length >= 1);
+    assert.ok(screen.getByRole("checkbox", { name: /Auditoria/i }));
+    assert.ok(screen.getByRole("checkbox", { name: /Instituição/i }));
   });
 });

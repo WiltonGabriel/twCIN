@@ -76,7 +76,7 @@ export function useAuth() {
   }, [checkSession]);
 
   const setupInitial = async (payload: {
-    full_name: string;
+    full_name?: string;
     username: string;
     password: string;
     app_name?: string;

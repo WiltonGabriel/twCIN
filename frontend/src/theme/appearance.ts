@@ -53,10 +53,6 @@ export function readableForeground(hex: string): string {
   return relativeLuminance(parseHex(hex, "#002d6b")) > 0.17913 ? "#0f172a" : "#ffffff";
 }
 
-function rgba([r, g, b]: [number, number, number], alpha: number): string {
-  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha})`;
-}
-
 /** Ajusta `bg_color` para preservar legibilidade de texto tanto no tema claro quanto no escuro. */
 export function resolveBgHex(bgColor: string | null | undefined, isDark: boolean): string | null {
   if (!bgColor || !/^#[0-9a-fA-F]{6}$/.test(bgColor)) {
@@ -74,57 +70,27 @@ export function resolveBgHex(bgColor: string | null | undefined, isDark: boolean
 export function applyOrganizationAppearance(settings: PublicSettings, resolvedTheme: "light" | "dark"): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-
-  const baseBrand = parseHex(settings.brand_color, "#002d6b");
-  const baseAccent = parseHex(settings.accent_color, "#c81018");
   const isDark = resolvedTheme === "dark";
 
-  // No modo escuro, cores muito escuras são suavemente clareadas para manter contraste > 4.5:1.
-  const effectiveBrand =
-    isDark && relativeLuminance(baseBrand) < 0.18 ? mixRgb(baseBrand, [255, 255, 255], 0.44) : baseBrand;
-  const effectiveAccent =
-    isDark && relativeLuminance(baseAccent) < 0.18 ? mixRgb(baseAccent, [255, 255, 255], 0.44) : baseAccent;
-  const hoverBrand = isDark
-    ? mixRgb(effectiveBrand, [255, 255, 255], 0.18)
-    : mixRgb(effectiveBrand, [0, 0, 0], 0.16);
+  root.style.removeProperty("--brand");
+  root.style.removeProperty("--brand-hover");
+  root.style.removeProperty("--brand-fg");
+  root.style.removeProperty("--brand-soft");
+  root.style.removeProperty("--cin-red");
+  root.style.removeProperty("--cin-red-soft");
+  root.style.removeProperty("--bg");
+  root.style.removeProperty("--surface-alt");
+  root.style.removeProperty("--app-bg-layer");
 
-  const brandHex = toHex(effectiveBrand);
-  root.style.setProperty("--brand", brandHex);
-  root.style.setProperty("--brand-hover", toHex(hoverBrand));
-  root.style.setProperty("--brand-fg", readableForeground(brandHex));
-  root.style.setProperty("--brand-soft", rgba(effectiveBrand, isDark ? 0.18 : 0.11));
-
-  root.style.setProperty("--cin-red", toHex(effectiveAccent));
-  root.style.setProperty("--cin-red-soft", rgba(effectiveAccent, isDark ? 0.18 : 0.1));
-
-  const resolvedBgHex = resolveBgHex(settings.bg_color, isDark);
-  let effectiveBgRgb: [number, number, number] = isDark ? [9, 14, 26] : [244, 246, 250];
-  if (resolvedBgHex) {
-    effectiveBgRgb = parseHex(resolvedBgHex, isDark ? "#090e1a" : "#f4f6fa");
-    root.style.setProperty("--bg", resolvedBgHex);
-    root.style.setProperty(
-      "--surface-alt",
-      toHex(isDark ? mixRgb(effectiveBgRgb, [255, 255, 255], 0.08) : mixRgb(effectiveBgRgb, [15, 23, 42], 0.05))
-    );
-  } else {
-    root.style.removeProperty("--bg");
-    root.style.removeProperty("--surface-alt");
-  }
-
-  if (settings.bg_image_data_url) {
-    const overlayAlpha = Math.max(0, Math.min(95, settings.bg_overlay_opacity ?? 85)) / 100;
-    const tint = rgba(effectiveBgRgb, overlayAlpha);
-    root.style.setProperty("--app-bg-layer", `linear-gradient(${tint}, ${tint}), url("${settings.bg_image_data_url}")`);
-  } else {
-    root.style.removeProperty("--app-bg-layer");
+  if (settings.app_name || settings.org_name) {
+    document.title = [settings.app_name || "twCIN", settings.org_name || "Setor de TI"].join(" — ");
   }
 
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   if (themeColorMeta) {
-    themeColorMeta.setAttribute("content", isDark ? "#090e1a" : toHex(baseBrand));
+    themeColorMeta.setAttribute("content", isDark ? "#0b0f17" : "#0f3b7a");
   }
 
-  // Atualiza o favicon da guia do navegador com o logotipo personalizado (ou restaura o ícone padrão).
   const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (iconLink) {
     if (settings.logo_data_url) {

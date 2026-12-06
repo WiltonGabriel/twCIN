@@ -4,6 +4,8 @@ import type {
   CatalogEquipment,
   CatalogLocation,
   CatalogSector,
+  EquipmentCondition,
+  MovementEventItem,
   MovementItem,
   PublicSettings,
   SuggestionsPayload,
@@ -23,6 +25,7 @@ export interface SnapshotResponse {
   server_time: string;
   settings: PublicSettings;
   movements: MovementItem[];
+  movement_events?: MovementEventItem[];
   catalog_equipments: CatalogEquipment[];
   catalog_sectors: CatalogSector[];
   catalog_categories?: CatalogCategory[];
@@ -47,11 +50,28 @@ export interface SyncCycleResult {
   authExpired?: boolean;
 }
 
+function localConditionForMovement(mov: MovementItem, ownership?: string): EquipmentCondition | null {
+  if (mov.status === "agendado" || mov.status === "cancelado") return null;
+  if (mov.movement_type === "saida") {
+    if (mov.status === "em_uso") return mov.is_permanent ? "em_uso" : "emprestado";
+    if (mov.status === "devolvido" || mov.status === "concluido") return "disponivel";
+    return null;
+  }
+  if (mov.movement_type === "entrada") {
+    if (mov.status === "recebido" || mov.status === "em_analise") return "avaliacao";
+    if (mov.status === "em_manutencao" || mov.status === "aguardando") return "manutencao";
+    if (mov.status === "pronto" || mov.status === "concluido") return "disponivel";
+    if (mov.status === "devolvido") return ownership === "terceiro" ? "devolvido_dono" : "disponivel";
+  }
+  return null;
+}
+
 export async function applySnapshotToLocalDb(snapshot: SnapshotResponse): Promise<void> {
   await offlineDb.transaction(
     "rw",
     [
       offlineDb.movements,
+      offlineDb.movementEvents,
       offlineDb.equipments,
       offlineDb.sectors,
       offlineDb.categories,
@@ -64,6 +84,11 @@ export async function applySnapshotToLocalDb(snapshot: SnapshotResponse): Promis
       await offlineDb.movements.clear();
       if (snapshot.movements.length > 0) {
         await offlineDb.movements.bulkPut(snapshot.movements);
+      }
+
+      await offlineDb.movementEvents.clear();
+      if (snapshot.movement_events && snapshot.movement_events.length > 0) {
+        await offlineDb.movementEvents.bulkPut(snapshot.movement_events);
       }
 
       await offlineDb.equipments.clear();
@@ -101,10 +126,11 @@ export async function applySnapshotToLocalDb(snapshot: SnapshotResponse): Promis
       });
       await offlineDb.meta.put({ key: "lastSyncAt", value: snapshot.server_time });
 
-      // Operações ainda na fila (enfileiradas durante o envio, ou de outro usuário) continuam
-      // visíveis: o snapshot do servidor ainda não as contém.
       const stillQueued = await offlineDb.syncQueue.orderBy("id").toArray();
       for (const entry of stillQueued) {
+        if (entry.optimisticEvent) {
+          await offlineDb.movementEvents.put(entry.optimisticEvent);
+        }
         if (!entry.optimistic) continue;
         if (entry.optimistic.table === "movements") {
           const mov = entry.optimistic.record;
@@ -113,15 +139,11 @@ export async function applySnapshotToLocalDb(snapshot: SnapshotResponse): Promis
           const resolvedEq =
             typeof equipClientUuid === "string" ? await offlineDb.equipments.get(equipClientUuid) : undefined;
           const targetEquipId = resolvedEq?.id ?? mov.equipment_id;
-          if (entry.type === "movement.return") {
-            await applyLocalEquipmentCondition(targetEquipId, "disponivel", true);
-          } else if (mov.status === "ativo" || mov.status === "fixo") {
-            await applyLocalEquipmentCondition(
-              targetEquipId,
-              mov.movement_type === "instalacao_fixa" ? "em_uso" : "emprestado",
-              true
-            );
-          }
+          const eqRow = targetEquipId
+            ? await offlineDb.equipments.where("id").equals(targetEquipId).first()
+            : undefined;
+          const nextCond = localConditionForMovement(mov, eqRow?.ownership_type);
+          await applyLocalEquipmentCondition(targetEquipId, nextCond, true);
         } else if (entry.optimistic.table === "equipments") {
           await offlineDb.equipments.put(entry.optimistic.record);
         } else if (entry.optimistic.table === "sectors") {
@@ -136,11 +158,6 @@ export async function applySnapshotToLocalDb(snapshot: SnapshotResponse): Promis
 
 let activeSyncPromise: Promise<SyncCycleResult> | null = null;
 
-/**
- * Envia a fila do usuário logado e atualiza o cache local.
- * Operações recusadas (conflito/erro) NÃO são descartadas: vão para `failedOps`, onde a pessoa
- * decide reaplicar ou descartar (Configurações → Sincronização).
- */
 export async function runSyncCycle(userId: number): Promise<SyncCycleResult> {
   if (activeSyncPromise) {
     return activeSyncPromise;
@@ -236,10 +253,6 @@ export async function listFailedOps(userId: number): Promise<FailedOpEntry[]> {
   );
 }
 
-/**
- * Devolve uma operação recusada para a fila. Com `overwrite`, remove o expected_version para
- * aplicar por cima da versão atual do servidor (a pessoa escolheu manter a alteração dela).
- */
 export async function retryFailedOp(id: number, overwrite: boolean): Promise<void> {
   const failedOp = await offlineDb.failedOps.get(id);
   if (!failedOp) return;
@@ -254,7 +267,8 @@ export async function retryFailedOp(id: number, overwrite: boolean): Promise<voi
       payload,
       created_at: new Date().toISOString(),
       user_id: failedOp.user_id,
-      optimistic: failedOp.optimistic
+      optimistic: failedOp.optimistic,
+      optimisticEvent: failedOp.optimisticEvent
     });
     await offlineDb.failedOps.delete(id);
   });

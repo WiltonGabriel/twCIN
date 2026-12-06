@@ -4,7 +4,7 @@ O **twCIN** foi projetado para rodar em **um único processo**, sem banco extern
 
 ## Onde baixar cada versão
 
-Na aba **[Releases](https://github.com/WiltonGabriel/twCIN/releases)** do GitHub você encontra os artefatos prontos de cada versão junto com `SHA256SUMS.txt`:
+Na aba **[Releases (Pré-releases Beta)](https://github.com/WiltonGabriel/twCIN/releases)** do GitHub você encontra os artefatos prontos de cada versão junto com `SHA256SUMS.txt`:
 
 - **Docker (`Linux`):** arquivo `docker-compose.yml` + imagem multi-arch em `ghcr.io/wiltongabriel/twcin` (`linux/amd64` e `linux/arm64`).
 - **Linux sem Docker:** `twcin-vX.Y.Z-linux-x64.tar.gz` (com runtime Node.js incluído + scripts de serviço `systemd`).
@@ -25,7 +25,7 @@ docker compose up -d
 > Se estiver no repositório clonado e quiser compilar localmente antes de existir imagem no registry, execute `docker compose up -d --build`.
 
 2. Acesse no navegador: **`http://<IP-DO-SERVIDOR>:3333`**.
-3. O primeiro acesso exibirá o assistente para criar a conta de administrador ou importar um backup `.db`.
+3. O primeiro acesso exibirá o assistente para criar a primeira conta da equipe de TI ou importar um backup `.db`.
 
 ### Boas práticas já configuradas no `docker-compose.yml`
 
@@ -41,7 +41,7 @@ docker compose pull
 docker compose up -d
 ```
 
-As migrações do SQLite rodam automaticamente na inicialização.
+As migrações do SQLite (v1 → v6, incluindo a evolução v1.1.0 → v2.0.0 com permissões por área e linha do tempo de movimentações) rodam automaticamente na inicialização de forma idempotente e preservam 100% dos registros existentes. A tela **Configurações → Backup** exibe também a telemetria dos backups automáticos via `GET /api/backup/status`.
 
 ### Habilitando HTTPS interno para instalar PWA em celulares
 
@@ -114,7 +114,7 @@ cd twcin-vX.Y.Z-linux-x64
 
 ## 4. Variáveis de ambiente principais
 
-Consulte [backend/.env.example](../backend/.env.example) (copiado como `data/twcin.env` / `C:\ProgramData\twCIN\twcin.env` nos pacotes):
+Consulte [`backend/.env.example`](../backend/.env.example) (copiado como `data/twcin.env` / `C:\ProgramData\twCIN\twcin.env` nos pacotes):
 
 | Variável | Padrão | Descrição |
 | :--- | :--- | :--- |
@@ -127,6 +127,7 @@ Consulte [backend/.env.example](../backend/.env.example) (copiado como `data/twc
 | `COOKIE_SECURE` | `false` | Defina `true` apenas quando publicar atrás de HTTPS |
 | `TRUST_PROXY` | `false` | Defina `true` ou IP do proxy reverso (Caddy/Nginx/IIS) |
 | `CORS_ORIGIN` | `http://localhost:5173` | Origens extras permitidas (com `SERVE_FRONTEND=true`, acessos pelo mesmo IP/host já são aceitos) |
+| `ADMIN_RESET_PASSWORD` | vazio | Senha temporária (>= 8 caracteres) para redefinir a senha do `@admin` ao reiniciar o servidor; remova após usar |
 
 ---
 

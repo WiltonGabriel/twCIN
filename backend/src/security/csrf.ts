@@ -86,7 +86,8 @@ export function clearCsrfCookie(reply: FastifyReply, cookieSecure: boolean): voi
  * o mesmo token assinado presente no cookie `twcin_csrf`.
  */
 export function registerCsrfProtection(app: FastifyInstance, secret: string): void {
-  app.addHook("onRequest", async (request, reply) => {
+  // Executa em preHandler (após @fastify/rate-limit em onRequest) para evitar abusos de rota sem limite.
+  app.addHook("preHandler", async (request, reply) => {
     if (!MUTATING_METHODS.has(request.method)) return;
     const reqPath = request.url.split("?")[0];
     if (!reqPath.startsWith("/api/")) return;

@@ -22,6 +22,7 @@ export interface EnvConfig {
   seedAdminName?: string;
   seedAdminUsername?: string;
   seedAdminPassword?: string;
+  adminResetPassword?: string;
   serveFrontend?: boolean;
   frontendDistDir?: string;
   envFilePath?: string;
@@ -157,6 +158,7 @@ export function loadEnv(): EnvConfig {
     seedAdminName: process.env.SEED_ADMIN_NAME?.trim() || undefined,
     seedAdminUsername: process.env.SEED_ADMIN_USERNAME?.trim() || undefined,
     seedAdminPassword: process.env.SEED_ADMIN_PASSWORD || undefined,
+    adminResetPassword: process.env.ADMIN_RESET_PASSWORD || undefined,
     serveFrontend: process.env.SERVE_FRONTEND === "true",
     frontendDistDir: process.env.FRONTEND_DIST_DIR?.trim()
       ? resolvePathAgainstRoot(process.env.FRONTEND_DIST_DIR.trim(), backendRoot)

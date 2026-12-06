@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { jwtVerify, SignJWT } from "jose";
+import { parseUserPermissions, type UserPermissions } from "./permissions.js";
 
 export const SESSION_COOKIE_NAME = "twcin_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -13,6 +14,7 @@ export interface AuthUser {
   username: string;
   full_name: string;
   role: UserRole;
+  permissions: UserPermissions;
   must_change_password: boolean;
   last_login_at: string | null;
   token_version: number;
@@ -119,7 +121,7 @@ export function createAuthGuard(
 
     const dbUser = db
       .prepare(`
-        SELECT id, username, full_name, role, active, must_change_password, token_version, last_login_at
+        SELECT id, username, full_name, role, permissions_json, active, must_change_password, token_version, last_login_at
         FROM users WHERE id = ?
       `)
       .get(decoded.id) as
@@ -128,6 +130,7 @@ export function createAuthGuard(
           username: string;
           full_name: string;
           role: string;
+          permissions_json: string | null;
           active: number;
           must_change_password: number;
           token_version: number;
@@ -148,12 +151,14 @@ export function createAuthGuard(
       return;
     }
 
+    const resolvedRole: UserRole = dbUser.role === "tecnico" ? "tecnico" : "admin";
     request.currentSession = { jti: decoded.jti, exp: decoded.exp };
     request.currentUser = {
       id: dbUser.id,
       username: dbUser.username,
       full_name: dbUser.full_name,
-      role: dbUser.role === "tecnico" ? "tecnico" : "admin",
+      role: resolvedRole,
+      permissions: parseUserPermissions(dbUser.permissions_json, resolvedRole, dbUser.username),
       must_change_password: dbUser.must_change_password === 1,
       last_login_at: dbUser.last_login_at,
       token_version: dbUser.token_version

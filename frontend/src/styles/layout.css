@@ -1,0 +1,276 @@
+@keyframes tw-fade-slide-in {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.tw-page-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: tw-fade-slide-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+@layer components {
+  .tw-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tw-input {
+    width: 100%;
+    min-height: 40px;
+    padding: 0.45rem 0.7rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background-color: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.875rem;
+    box-sizing: border-box;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+  }
+
+  .tw-input:focus {
+    border-color: var(--brand);
+  }
+
+  .tw-textarea {
+    width: 100%;
+    min-height: 76px;
+    padding: 0.5rem 0.7rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background-color: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.875rem;
+    box-sizing: border-box;
+  }
+
+  @media (pointer: coarse) {
+    .tw-input {
+      min-height: 46px;
+      font-size: 1rem;
+    }
+    .tw-textarea {
+      font-size: 1rem;
+    }
+  }
+
+  .tw-card {
+    border: 1px solid var(--border);
+    border-radius: 0.65rem;
+    background-color: var(--surface);
+  }
+
+  .tw-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 36px;
+    padding: 0.4rem 0.8rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tw-btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+    button.tw-stat {
+      transition: border-color 0.12s ease, background-color 0.12s ease;
+    }
+    button.tw-stat:hover {
+      border-color: var(--brand);
+      background-color: var(--surface-alt);
+    }
+  }
+
+  .tw-btn:hover:not(:disabled) {
+    background-color: var(--surface-alt);
+  }
+
+  .tw-btn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+  }
+
+  .tw-btn-primary {
+    background-color: var(--brand);
+    border-color: var(--brand);
+    color: var(--brand-fg);
+  }
+
+  .tw-btn-primary:hover:not(:disabled) {
+    background-color: var(--brand-hover);
+    border-color: var(--brand-hover);
+  }
+
+  .tw-btn-ok {
+    background-color: var(--ok);
+    border-color: var(--ok);
+    color: #ffffff;
+  }
+
+  .tw-btn-ok:hover:not(:disabled) {
+    background-color: var(--ok);
+    filter: brightness(1.08);
+  }
+
+  .tw-btn-danger {
+    color: var(--cin-red);
+    border-color: var(--cin-red-soft);
+  }
+
+  .tw-btn-danger:hover:not(:disabled) {
+    background-color: var(--cin-red-soft);
+  }
+
+  .tw-btn-sm {
+    min-height: 30px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.75rem;
+  }
+
+  .tw-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.65rem;
+    background-color: var(--surface);
+  }
+
+  .tw-stat strong {
+    font-size: 1.5rem;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tw-stat-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .tw-label {
+    display: block;
+    margin-bottom: 0.28rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .tw-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .tw-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tw-table thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background-color: var(--surface);
+  }
+
+  .tw-table th {
+    text-align: left;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-muted);
+    padding: 0.55rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  .tw-table td {
+    padding: 0.65rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  :root[data-density="compact"] .tw-table th {
+    padding: 0.4rem 0.6rem;
+  }
+
+  :root[data-density="compact"] .tw-table td {
+    padding: 0.42rem 0.6rem;
+  }
+
+  .tw-table tbody tr {
+    transition: background-color 0.1s ease;
+  }
+
+  .tw-table tbody tr:hover {
+    background-color: var(--surface-alt);
+  }
+}
+
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+@container (width < 680px) {
+  .responsive-table,
+  .responsive-table thead,
+  .responsive-table tbody,
+  .responsive-table tr,
+  .responsive-table th,
+  .responsive-table td {
+    display: block;
+  }
+
+  .responsive-table thead {
+    display: none;
+  }
+
+  .responsive-table tr {
+    margin-block-end: 0.65rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background-color: var(--bg);
+  }
+
+  .responsive-table td {
+    padding: 0.2rem 0;
+    border: none;
+  }
+
+  .responsive-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+}

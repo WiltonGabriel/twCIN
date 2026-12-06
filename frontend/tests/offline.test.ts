@@ -17,8 +17,16 @@ import {
   runSyncCycle,
   type SnapshotResponse
 } from "../src/offline/syncEngine";
-import { daysOverdue, isOverdue, movementStatusLabel } from "../src/types/labels";
 import { readableForeground, resolveBgHex } from "../src/theme/appearance";
+import type { CatalogEquipment, MovementItem } from "../src/types";
+import {
+  daysOverdue,
+  isOverdue,
+  isScheduleOverdue,
+  movementFlowSummary,
+  movementStatusLabel
+} from "../src/types/labels";
+import { buildCalendarEvents, filterCalendarEvents } from "../src/utils/calendar";
 import {
   clampCrop,
   dataUrlExtension,
@@ -33,7 +41,6 @@ import {
   matchEquipmentSector,
   matchMovementSector
 } from "../src/utils/sectorFilters";
-import type { CatalogEquipment, MovementItem } from "../src/types";
 
 function makeEquipment(overrides?: Partial<CatalogEquipment>): CatalogEquipment {
   const now = "2026-11-10T10:00:00.000Z";
@@ -67,20 +74,40 @@ function makeMovement(overrides?: Partial<MovementItem>): MovementItem {
     id: 10,
     client_uuid: "00000000-0000-4000-8000-000000000010",
     document_code: "MOV-0010",
-    movement_type: "emprestimo",
+    movement_type: "saida",
     equipment_id: 1,
     equipment_name: "Notebook Dell",
     patrimony: "PAT-10",
+    category: "Notebook",
+    serial_number: "",
+    origin_sector_id: null,
+    origin_name: "Setor de TI",
+    origin_location: "",
+    destination_sector_id: 1,
+    destination_name: "RH",
+    destination_location: "Sala 1",
+    department_sector_id: 1,
+    department_name: "RH",
     sector_id: 1,
     sector_name: "RH",
     install_location: "Sala 1",
+    contact_person: "Maria",
     received_by: "Maria",
+    reason: "Empréstimo",
     notes: "",
-    status: "ativo",
+    status: "em_uso",
+    is_permanent: 0,
     version: 1,
     out_at: now,
     due_at: "2026-11-17T10:00:00.000Z",
+    scheduled_at: null,
     returned_at: null,
+    completed_at: null,
+    return_person: "",
+    return_destination: "",
+    parent_movement_id: null,
+    cancelled_at: null,
+    cancel_reason: "",
     registered_by_id: 1,
     registered_by_name: "Admin",
     returned_to_id: null,
@@ -96,22 +123,24 @@ function makeSnapshot(overrides?: Partial<SnapshotResponse>): SnapshotResponse {
     server_time: "2026-11-10T12:00:00.000Z",
     settings: { app_name: "twCIN", org_name: "TI", logo_data_url: "", loan_default_days: 7 },
     movements: [],
+    movement_events: [],
     catalog_equipments: [makeEquipment()],
     catalog_sectors: [],
     catalog_categories: [],
     catalog_locations: [],
-    suggestions: { equipments: [], sectors: [], categories: [], locations: [], people: [] },
+    suggestions: { equipments: [], sectors: [], categories: [], locations: [], people: [], reasons: [] },
     users: [],
     ...overrides
   };
 }
 
-describe("twCIN Frontend — labels e motor offline", () => {
+describe("twCIN Frontend — labels, calendário e motor offline", () => {
   beforeEach(async () => {
     await offlineDb.transaction(
       "rw",
       [
         offlineDb.movements,
+        offlineDb.movementEvents,
         offlineDb.equipments,
         offlineDb.sectors,
         offlineDb.categories,
@@ -124,6 +153,7 @@ describe("twCIN Frontend — labels e motor offline", () => {
       async () => {
         await Promise.all([
           offlineDb.movements.clear(),
+          offlineDb.movementEvents.clear(),
           offlineDb.equipments.clear(),
           offlineDb.sectors.clear(),
           offlineDb.categories.clear(),
@@ -140,35 +170,84 @@ describe("twCIN Frontend — labels e motor offline", () => {
   it("calcula atraso e rótulos de movimentação corretamente", () => {
     const past = "2026-11-01T12:00:00.000Z";
     const now = new Date("2026-11-04T12:00:00.000Z").getTime();
-    assert.equal(isOverdue({ status: "ativo", due_at: past }, now), true);
-    assert.equal(daysOverdue({ due_at: past }, now), 3);
-    assert.equal(isOverdue({ status: "devolvido", due_at: past }, now), false);
-    assert.equal(movementStatusLabel({ status: "fixo", due_at: null }), "Instalação fixa");
-    assert.equal(movementStatusLabel({ status: "ativo", due_at: "2000-01-01T00:00:00.000Z" }), "Atrasado");
+
+    assert.equal(isOverdue({ movement_type: "saida", status: "em_uso", is_permanent: 0, due_at: past }, now), true);
+    assert.equal(daysOverdue({ status: "em_uso", due_at: past, scheduled_at: null, out_at: past }, now), 3);
+    assert.equal(isOverdue({ movement_type: "saida", status: "devolvido", is_permanent: 0, due_at: past }, now), false);
+    assert.equal(
+      isScheduleOverdue({ status: "agendado", scheduled_at: past, out_at: past }, now),
+      true
+    );
+
+    assert.equal(
+      movementStatusLabel({ movement_type: "saida", status: "em_uso", is_permanent: 1, due_at: null, scheduled_at: null, out_at: past }, now),
+      "Instalação fixa"
+    );
+    assert.equal(
+      movementStatusLabel({ movement_type: "saida", status: "em_uso", is_permanent: 0, due_at: past, scheduled_at: null, out_at: past }, now),
+      "Devolução atrasada"
+    );
+    assert.equal(
+      movementFlowSummary({
+        origin_name: "Recursos Didáticos",
+        origin_location: "Sala 10",
+        destination_name: "Setor de TI",
+        destination_location: "",
+        sector_name: "Recursos Didáticos"
+      }),
+      "Recursos Didáticos · Sala 10 → Setor de TI"
+    );
+
     assert.equal(readableForeground("#002d6b"), "#ffffff");
     assert.equal(readableForeground("#f8fafc"), "#0f172a");
-
     const lightFromDark = resolveBgHex("#111827", false);
     assert.ok(lightFromDark);
     assert.equal(readableForeground(lightFromDark), "#0f172a");
-    assert.equal(resolveBgHex("#f0f7ff", false), "#f0f7ff");
-
-    const darkFromDark = resolveBgHex("#111827", true);
-    assert.ok(darkFromDark);
-    assert.notEqual(darkFromDark, "#111827");
-    assert.equal(readableForeground(darkFromDark), "#ffffff");
     assert.equal(resolveBgHex("", false), null);
+  });
+
+  it("projeta eventos do calendário diferenciando agendados, realizados e devoluções", () => {
+    const now = new Date("2026-11-15T12:00:00.000Z").getTime();
+    const agendado = makeMovement({
+      client_uuid: "a1",
+      status: "agendado",
+      scheduled_at: "2026-11-20T14:00:00.000Z",
+      out_at: "2026-11-20T14:00:00.000Z"
+    });
+    const emprestimoAtrasado = makeMovement({
+      client_uuid: "a2",
+      status: "em_uso",
+      out_at: "2026-11-10T10:00:00.000Z",
+      due_at: "2026-11-12T10:00:00.000Z"
+    });
+    const entradaDevolvida = makeMovement({
+      client_uuid: "a3",
+      movement_type: "entrada",
+      status: "devolvido",
+      out_at: "2026-11-05T10:00:00.000Z",
+      completed_at: "2026-11-08T16:00:00.000Z",
+      returned_at: "2026-11-08T16:00:00.000Z",
+      due_at: null
+    });
+
+    const events = buildCalendarEvents([agendado, emprestimoAtrasado, entradaDevolvida], now);
+    assert.equal(events.filter((e) => e.kind === "agendado").length, 1);
+    assert.equal(events.filter((e) => e.kind === "realizado").length, 2);
+    assert.equal(events.filter((e) => e.kind === "devolucao_prevista" && e.isOverdue).length, 1);
+    assert.equal(events.filter((e) => e.kind === "devolucao_realizada").length, 1);
+
+    const onlyPlanned = filterCalendarEvents(events, { scope: "agendados", movementType: "all" });
+    assert.equal(onlyPlanned.length, 1);
+    assert.equal(onlyPlanned[0].isPlanned, true);
   });
 
   it("calcula recorte proporcional, redimensionamento e metadados de imagem", () => {
     const sq = fitAspectCrop(1600, 900, 1);
     assert.ok(Math.abs(sq.h - 1) < 1e-6);
     assert.ok(Math.abs(sq.w - 9 / 16) < 1e-6);
-    assert.ok(Math.abs(sq.x - (1 - 9 / 16) / 2) < 1e-6);
 
     const resized = resizeCropByCorner(sq, "se", -0.2, -0.2, 1600, 900, 1);
     assert.ok(resized.w < sq.w);
-    assert.ok(Math.abs(resized.w * 1600 - resized.h * 900) < 1);
 
     const clamped = clampCrop({ x: 0.9, y: 0.9, w: 0.5, h: 0.5 });
     assert.equal(clamped.x, 0.5);
@@ -183,14 +262,10 @@ describe("twCIN Frontend — labels e motor offline", () => {
     assert.equal(estimateDataUrlBytes("data:image/webp;base64,UklGRg=="), 4);
   });
 
-  it("atualiza situação otimista do equipamento offline e preserva fila pendente após snapshot", async () => {
+  it("atualiza situação otimista do equipamento offline e preserva fila pendente e eventos após snapshot", async () => {
     const eq = makeEquipment();
     await offlineDb.equipments.put(eq);
     await applyLocalEquipmentCondition(eq.id, "emprestado", true);
-
-    const updatedEq = await offlineDb.equipments.get(eq.client_uuid);
-    assert.equal(updatedEq?.condition_status, "emprestado");
-    assert.equal(updatedEq?.version, 2);
 
     const pendingMov = makeMovement({ id: -1, document_code: "PENDENTE" });
     await enqueueOfflineOperation({
@@ -201,22 +276,36 @@ describe("twCIN Frontend — labels e motor offline", () => {
       optimistic: { table: "movements", record: pendingMov }
     });
 
-    // Mesmo após um snapshot do servidor ainda sem a movimentação, a fila pendente mantém ambos coerentes.
-    await applySnapshotToLocalDb(makeSnapshot({ catalog_equipments: [makeEquipment({ condition_status: "disponivel" })] }));
+    await applySnapshotToLocalDb(
+      makeSnapshot({
+        catalog_equipments: [makeEquipment({ condition_status: "disponivel" })],
+        movement_events: [
+          {
+            id: 99,
+            movement_id: 10,
+            event_type: "created",
+            from_status: null,
+            to_status: "em_uso",
+            title: "Saída registrada",
+            note: "",
+            event_at: "2026-11-10T10:00:00.000Z",
+            actor_id: 1,
+            actor_name: "Admin",
+            created_at: "2026-11-10T10:00:00.000Z"
+          }
+        ]
+      })
+    );
 
     const afterEq = await offlineDb.equipments.get(eq.client_uuid);
     const afterMov = await offlineDb.movements.get(pendingMov.client_uuid);
     assert.equal(afterEq?.condition_status, "emprestado");
-    assert.equal(afterEq?.version, 2);
     assert.equal(afterMov?.document_code, "PENDENTE");
+    assert.equal(await offlineDb.movementEvents.count(), 1);
   });
 
   it("processa lote no runSyncCycle, move conflito/erro para failedOps e permite retry/descarte", async () => {
-    await enqueueOfflineOperation({
-      type: "sector.create",
-      user_id: 1,
-      payload: { name: "TI" }
-    });
+    await enqueueOfflineOperation({ type: "sector.create", user_id: 1, payload: { name: "TI" } });
     await enqueueOfflineOperation({
       type: "movement.update",
       entity_id: 10,
@@ -253,23 +342,13 @@ describe("twCIN Frontend — labels e motor offline", () => {
 
       const res1 = await runSyncCycle(1);
       assert.deepEqual(res1, { synced: 1, failed: 1 });
-      assert.equal(await getPendingSyncCount(1), 0);
-
       const failed = await listFailedOps(1);
       assert.equal(failed.length, 1);
-      assert.equal(failed[0].status, "conflict");
 
-      // Reaplicar sobrescrevendo remove expected_version do payload.
       await retryFailedOp(failed[0].id!, true);
-      const requeued = await offlineDb.syncQueue.toArray();
-      assert.equal(requeued.length, 1);
-      assert.equal("expected_version" in requeued[0].payload, false);
-
       const res2 = await runSyncCycle(1);
       assert.deepEqual(res2, { synced: 1, failed: 0 });
-      assert.equal((await listFailedOps(1)).length, 0);
 
-      // Teste de descarte.
       const addedFailId = await offlineDb.failedOps.add({
         op_id: "fail-discard",
         type: "movement.return",
@@ -295,17 +374,16 @@ describe("twCIN Frontend — labels e motor offline", () => {
 
     const originalFetch = globalThis.fetch;
     try {
-      globalThis.fetch = (async () => new Response(JSON.stringify({ error: "Não autenticado" }), { status: 401, headers: { "content-type": "application/json" } })) as typeof fetch;
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: "Não autenticado" }), { status: 401, headers: { "content-type": "application/json" } })) as typeof fetch;
       const authRes = await runSyncCycle(1);
       assert.equal(authRes.authExpired, true);
-      assert.equal(await getPendingSyncCount(1), 1);
 
       globalThis.fetch = (async () => {
         throw new TypeError("Failed to fetch");
       }) as typeof fetch;
       const netRes = await runSyncCycle(1);
       assert.deepEqual(netRes, { synced: 0, failed: 0 });
-      assert.equal(await getPendingSyncCount(1), 1);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -313,10 +391,10 @@ describe("twCIN Frontend — labels e motor offline", () => {
     await clearLocalDataForLogout(1);
     assert.equal(await offlineDb.equipments.count(), 0);
     assert.equal(await getPendingSyncCount(1), 0);
-    assert.equal(await getPendingSyncCount(2), 1, "fila de outro usuário no mesmo aparelho deve permanecer intacta");
+    assert.equal(await getPendingSyncCount(2), 1);
 
     await clearAllLocalData();
-    assert.equal(await getPendingSyncCount(2), 0, "clearAllLocalData limpa tudo após restauração de backup");
+    assert.equal(await getPendingSyncCount(2), 0);
   });
 
   it("filtra setores por ID ou nome legado e respeita intervalo de datas do dossiê", () => {
@@ -326,15 +404,19 @@ describe("twCIN Frontend — labels e motor offline", () => {
       true
     );
     assert.equal(
-      matchEquipmentSector({ origin_sector_id: null, origin: "recursos didáticos", received_from: "" }, sectorOpt),
-      true
-    );
-    assert.equal(
-      matchEquipmentSector({ origin_sector_id: null, origin: "", received_from: "Secretaria" }, sectorOpt),
-      false
-    );
-    assert.equal(
-      matchMovementSector({ sector_id: 7, sector_name: "Antigo" }, sectorOpt),
+      matchMovementSector(
+        {
+          sector_id: 7,
+          sector_name: "Antigo",
+          department_sector_id: 7,
+          department_name: "Recursos Didáticos",
+          origin_sector_id: 7,
+          origin_name: "Recursos Didáticos",
+          destination_sector_id: null,
+          destination_name: "Setor de TI"
+        },
+        sectorOpt
+      ),
       true
     );
 

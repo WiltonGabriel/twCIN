@@ -2,60 +2,59 @@
 
 Todas as rotas — exceto `/api/health`, `/api/settings/public`, `/api/auth/csrf`, `/api/auth/status`, `/api/auth/setup`, `/api/auth/login` e `/api/backup/restore-initial` (apenas antes do setup inicial) — exigem um cookie de sessão `HttpOnly` válido (`twcin_session`). Requisições mutáveis autenticadas (`POST`, `PUT`, `PATCH`, `DELETE`) também exigem o header `X-CSRF-Token` igual ao cookie assinado `twcin_csrf` (Double-Submit Cookie).
 
-## Saúde e configurações da organização
+As rotas autenticadas também validam permissões granulares por área (`Acesso:`) definidas em `permissions`: `painel`, `movimentacoes`, `calendario`, `inventario`, `cadastros`, `equipe`, `auditoria`, `instituicao` e `backup`. Quando o usuário não possui acesso à área exigida pela rota, a API responde `403 Forbidden`. O usuário **`@admin`** principal possui todas as permissões permanentemente.
+
+## Saúde e configurações da instituição
 
 - `GET /api/health` — Verifica a conectividade com o banco SQLite (`SELECT 1`), retornando `200` com `{ ok: true, status: "ok", version, uptime_s }` ou `503` em caso de falha.
-- `GET /api/settings/public` — Retorna `{ settings }` com identidade da organização, prazo padrão e aparência (`app_name`, `org_name`, `org_subtitle`, `org_document`, `org_contact`, `loan_term_footer`, `logo_data_url`, `loan_default_days`, `theme_preset`, `brand_color`, `accent_color`, `bg_color`, `bg_image_data_url`, `bg_overlay_opacity`).
-- `PATCH /api/settings` — Atualiza os campos de organização, aparência (cores hexadecimais `#RRGGBB`, imagem de fundo PNG/JPEG/WebP, opacidade da película `0–95`) e `loan_default_days` (`0–365`). Requer perfil `admin`.
+- `GET /api/settings/public` — Retorna `{ settings }` com identidade da instituição, logotipo, termos de PDF, prazos e parâmetros (`app_name`, `org_name`, `org_subtitle`, `org_document`, `org_contact`, `org_address`, `loan_term_footer`, `loan_term_text`, `entry_term_text`, `logo_data_url`, `loan_default_days`, `due_alert_days`, etc.).
+- `PATCH /api/settings` — Atualiza configurações institucionais (`org_address`, `loan_term_text`, `entry_term_text`, `due_alert_days` de `0–30`, `loan_default_days` de `0–365`, logotipo PNG/JPEG/WebP em base64 e identidade). Requer permissão `instituicao`.
 
-## Autenticação
+## Autenticação e recuperação de `@admin`
 
 - `GET /api/auth/csrf` — Garante e retorna `{ csrf_token }` no cookie `twcin_csrf` para envio em `X-CSRF-Token`.
 - `GET /api/auth/status` — Verifica se o setup inicial ainda é necessário (`{ needs_setup: boolean }`).
-- `POST /api/auth/setup` — Cria o primeiro usuário quando não há contas cadastradas (com rate limit).
-- `POST /api/auth/login` — Autentica o usuário e define o cookie de sessão `HttpOnly` (com rate limit rigoroso).
+- `POST /api/auth/setup` — Cria exclusivamente o primeiro usuário **`@admin`** (apenas senha e confirmação, sem nome completo) quando não há usuários cadastrados (com rate limit).
+- `POST /api/auth/login` — Autentica o usuário e define o cookie de sessão `HttpOnly` (com rate limit rigoroso). Retorna `user` incluindo `permissions`.
 - `POST /api/auth/change-password` — Atualiza a senha do usuário autenticado, rotaciona `token_version` e emite novo cookie.
-- `POST /api/auth/logout` — Encerra a sessão atual (o token deixa de ser aceito, mesmo se copiado) e remove o cookie.
+- `POST /api/auth/logout` — Encerra a sessão atual e remove o cookie.
 - `POST /api/auth/logout-all` — Encerra as sessões do usuário em todos os dispositivos.
-- `GET /api/auth/me` — Retorna os dados do usuário autenticado atualmente.
+- `GET /api/auth/me` — Retorna os dados do usuário autenticado atualmente (incluindo `permissions`).
+- **Recuperação via `.env`**: definir `ADMIN_RESET_PASSWORD` (mín. 8 caracteres) e reiniciar o servidor redefine a senha do `@admin` no startup com `must_change_password = 1`.
 
-## Equipamentos (custódia e inventário de TI)
+## Movimentações operacionais e ciclo de vida
 
-- `GET /api/catalogs/equipments` — Lista equipamentos (`?includeInactive=true`).
-- `GET /api/catalogs/equipments/:id` — Retorna os detalhes do equipamento e o histórico de movimentações vinculadas.
-- `POST /api/catalogs/equipments` — Cadastra um equipamento (`ownership_type`, `condition_status`, além dos campos opcionais `patrimony`, `origin_sector_id`, `origin`, `received_from`, `received_at`, `reason` e `notes`).
-- `PATCH /api/catalogs/equipments/:id` — Edita campos e situação do equipamento (`origin_sector_id`, `received_at`, etc.) com validação de concorrência via `expected_version`. A situação "emprestado" é definida pelas movimentações; com movimentação aberta, a situação não pode ser alterada nem o equipamento desativado.
-- `POST /api/catalogs/equipments/:id/return-to-owner` — Devolve ao dono um equipamento de terceiro (`received_by` obrigatório; `returned_at` ≥ recebimento e `notes` opcionais). O equipamento fica com situação `devolvido_dono` e inativo.
+Exigem ao menos uma das permissões `movimentacoes`, `painel` ou `calendario` (consultas por vínculo em `inventario` também permitem `GET /api/movements/:id`):
 
-## Movimentações e empréstimos
+- `GET /api/movements` — Lista movimentações com filtros (`movement_type`, `status`, `includeFinished`, `scheduledOnly`, `sector_id`, `department`, `origin`, `destination`, `from`, `to`, `overdue`, `search`).
+- `GET /api/movements/:id` — Retorna `{ item, events, related_movements }`: detalhes completos, linha do tempo cronológica em `movement_events` e movimentações relacionadas (`parent_movement_id` e histórico pelo mesmo equipamento ou patrimônio).
+- `POST /api/movements` — Registra uma movimentação (`entrada`, `saida`, `transferencia`) ou agendamento (`status: "agendado"` e `scheduled_at`), gerando `document_code` sequencial (`MOV-XXXX`) e evento inicial em `movement_events`.
+- `PATCH /api/movements/:id` — Edita campos, reagenda datas ou altera situação com controle otimista (`expected_version`) e registro na timeline.
+- `POST /api/movements/:id/events` — Registra uma nova etapa operacional e/ou nota de andamento em `movement_events` (`{ status?, title?, note?, event_at?, expected_version? }`).
+- `POST /api/movements/:id/confirm` — Confirma uma movimentação `agendado` informando `occurred_at`, `contact_person`, `initial_status` e `note`, preservando `scheduled_at`.
+- `POST /api/movements/:id/complete` — Encerra como `devolvido`, `encaminhado`, `concluido` ou `cancelado`, aceitando `followup` opcional na mesma transação (`parent_movement_id`).
+- `POST /api/movements/:id/return` — Atalho compatível para encerrar com `outcome: "devolvido"`.
+- `DELETE /api/movements/:id` — Exclui definitivamente a movimentação e sua timeline (registrando `DELETE` em `audit_logs` e restaurando a situação do equipamento vinculado para `disponivel` quando não houver outra movimentação aberta).
 
-- `GET /api/movements` — Lista movimentações (`?includeFinished=true&status=...&sector=...&sector_id=...&search=...&overdue=true`).
-- `GET /api/movements/:id` — Consulta uma movimentação pelo ID.
-- `POST /api/movements` — Registra saída ou empréstimo (`install_location` obrigatório; `patrimony`, `received_by` e `equipment_client_uuid` opcionais) e gera código sequencial `document_code` (`MOV-XXXX`). Empréstimos recebem `due_at` (prazo) pelo prazo padrão das configurações, a menos que `due_at` seja enviado (`null` = sem prazo). Equipamento descartado, inativo, em manutenção, em avaliação, devolvido ao dono ou já fora é recusado. A saída atualiza a situação do equipamento (empréstimo → `emprestado`, instalação fixa → `em_uso`).
-- `PATCH /api/movements/:id` — Edita um registro de movimentação com controle otimista de versão. Tipo e status precisam ser compatíveis (empréstimo: `ativo`/`devolvido`; instalação: `fixo`/`devolvido`).
-- `POST /api/movements/:id/return` — Registra a devolução (ou desfaz a instalação fixa) com carimbo de data/hora e técnico recebedor; o equipamento volta a `disponivel`.
+## Catálogos de inventário, setores, categorias e locais
 
-## Setores, categorias, locais e autocomplete
+- `GET /api/catalogs/equipments` (`?includeInactive=true`) e `GET /api/catalogs/equipments/:id` — Leitura para `inventario`, `cadastros`, `movimentacoes`, `painel`, `calendario`; escrita/exclusão (`POST`, `PATCH`, `DELETE`, `return-to-owner`) requer `inventario` (`DELETE` retorna `409` se o equipamento estiver fora em movimentação `em_uso`).
+- `GET /api/catalogs/suggestions` — Retorna `{ equipments, sectors, categories, locations, people, reasons }`.
+- `GET/POST/PATCH/DELETE /api/catalogs/sectors`, `GET/POST/PATCH/DELETE /api/catalogs/categories`, `GET/POST/PATCH/DELETE /api/catalogs/locations` — Leitura operacional; criação, edição e exclusão requerem `cadastros` ou `inventario` (históricos gravados mantêm os nomes via `ON DELETE SET NULL`).
 
-- `GET /api/catalogs/suggestions` — Sugestões combinadas de equipamentos, setores, categorias, locais e pessoas para autocomplete.
-- `GET /api/catalogs/sectors`, `POST /api/catalogs/sectors`, `PATCH /api/catalogs/sectors/:id`
-- `GET /api/catalogs/categories`, `POST /api/catalogs/categories`, `PATCH /api/catalogs/categories/:id`
-- `GET /api/catalogs/locations`, `POST /api/catalogs/locations`, `PATCH /api/catalogs/locations/:id`
+## Equipe e auditoria
 
-## Usuários e logs de auditoria
-
-- `GET /api/users` — Lista contas da equipe de TI (autenticado).
-- `POST /api/users`, `PATCH /api/users/:id` — Criação e edição de usuários com perfil `admin` ou `tecnico` (`must_change_password` e ativação/desativação). Requer perfil `admin` e protege o último administrador ativo.
-- `POST /api/users/:id/revoke-sessions` — Incrementa `token_version` para invalidar sessões ativas imediatamente. Requer perfil `admin`.
-- `GET /api/audit` — Consulta registros imutáveis de auditoria (`?entity=...&entity_id=...&action=...&user_id=...&from=...&to=...&q=...&limit=...&before_id=...`). Retorna `{ items, next_before_id }`; passe `next_before_id` como `before_id` para a próxima página.
+- `GET /api/users`, `POST /api/users`, `PATCH /api/users/:id`, `POST /api/users/:id/revoke-sessions`, `DELETE /api/users/:id` — Requer permissão `equipe`. Permite gerenciar nome completo, senha, status ativo e objeto `permissions` (`Acesso:`). Protege `@admin` contra desativação, exclusão ou perda de acesso, e impede excluir ou desativar a si mesmo ou o último usuário ativo.
+- `GET /api/audit` — Consulta registros imutáveis de auditoria (`?entity=...&entity_id=...&action=...&user_id=...&from=...&to=...&q=...&limit=...&before_id=...`), paginados via `{ items, next_before_id }`. Consulta geral requer `auditoria`; consulta pontual de `AuditDrawer` (`entity=movement|catalog_equipment` com `entity_id`) aceita também as áreas operacionais correspondentes.
 
 ## Backup e restauração
 
-- `POST /api/backup` — Baixa uma cópia consistente do banco SQLite (`.db`). Requer perfil `admin` e `{ password }` do usuário logado, pois o arquivo contém todos os dados.
-- `POST /api/backup/restore` — Importa um arquivo `.db` (`{ password, backup_base64 }`) substituindo atomicamente os dados atuais após checar integridade e esquema. Requer perfil `admin`.
-- `POST /api/backup/restore-initial` — Importa um arquivo `.db` (`{ backup_base64 }`) quando o sistema ainda não possui usuários (`needs_setup = true`), permitindo migrar para uma nova instância sem refazer o cadastro inicial. Bloqueado com `409` após o setup.
+- `GET /api/backup/status` — Retorna `{ enabled, interval_hours, retain_count, backup_dir, latest_file, latest_size_bytes, latest_mtime, files_count }`. Requer `backup`.
+- `POST /api/backup` — Baixa cópia consistente do banco SQLite (`.db`); exige `{ password }` e permissão `backup`.
+- `POST /api/backup/restore` — Restaura atomicamente um `.db` (`{ password, backup_base64 }`) rodando as migrações pendentes automaticamente. Requer `backup`.
+- `POST /api/backup/restore-initial` — Importa um `.db` quando `needs_setup = true`; bloqueado com `409` após existir usuário cadastrado.
 
 ## Sincronização offline
 
-- `GET /api/sync/snapshot` — Snapshot completo para hidratação do cache local em `IndexedDB`.
-- `POST /api/sync` — Processa operações enfileiradas em ordem cronológica (`equipment.*`, `movement.*`, `sector.create`, `category.create`) com idempotência por `client_uuid` e detecção de conflitos via `version`.
+- `GET /api/sync/snapshot` — Snapshot filtrado pelas permissões do usuário autenticado (`movements`, `movement_events`, `equipments`, `sectors`, `categories`, `locations`, `users`, `suggestions`, `settings`) para hidratação do `IndexedDB`.
+- `POST /api/sync` — Processa operações enfileiradas (`equipment.*`, `movement.*`, `sector.create`, `category.create`) validando permissão por operação (`requiredPermissionsByOp`), idempotência por `client_uuid` e detecção isolada de conflitos por `version`.

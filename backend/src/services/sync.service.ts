@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { z } from "zod";
 import { syncOperationSchema } from "../schemas/index.js";
 import type { AuthUser } from "../security/auth.js";
+import { hasAnyUserPermission, type PermissionKey } from "../security/permissions.js";
 import {
   createCatalogCategory,
   createCatalogEquipment,
@@ -13,9 +14,18 @@ import {
   listCatalogSectors,
   returnEquipmentToOwner,
   updateCatalogEquipment
-} from "./catalogs.service.js";
+} from "./catalogs/index.js";
 import { ConflictError, NotFoundError } from "./errors.js";
-import { createMovement, listMovements, returnMovement, updateMovement } from "./movements.service.js";
+import {
+  addMovementEvent,
+  completeMovement,
+  confirmMovement,
+  createMovement,
+  listMovementEvents,
+  listMovements,
+  returnMovement,
+  updateMovement
+} from "./movements/index.js";
 import { getPublicSettings } from "./settings.service.js";
 import { listUsers } from "./users.service.js";
 
@@ -55,6 +65,29 @@ export function processSyncBatch(
       continue;
     }
     const op: SyncOperation = parsedOp.data;
+
+    const requiredPermissionsByOp: Record<SyncOperation["type"], PermissionKey[]> = {
+      "equipment.create": ["inventario"],
+      "equipment.update": ["inventario"],
+      "equipment.return_to_owner": ["inventario"],
+      "movement.create": ["movimentacoes", "painel", "calendario"],
+      "movement.update": ["movimentacoes", "painel", "calendario"],
+      "movement.return": ["movimentacoes", "painel", "calendario"],
+      "movement.confirm": ["movimentacoes", "painel", "calendario"],
+      "movement.complete": ["movimentacoes", "painel", "calendario"],
+      "movement.add_event": ["movimentacoes", "painel", "calendario"],
+      "sector.create": ["cadastros", "inventario"],
+      "category.create": ["cadastros", "inventario"]
+    };
+
+    if (!hasAnyUserPermission(actor, requiredPermissionsByOp[op.type])) {
+      results.push({
+        op_id: op.op_id,
+        status: "error",
+        error: "Você não tem permissão para realizar esta operação."
+      });
+      continue;
+    }
 
     try {
       switch (op.type) {
@@ -112,6 +145,39 @@ export function processSyncBatch(
           results.push({ op_id: op.op_id, status: "applied", record: returned });
           break;
         }
+        case "movement.confirm": {
+          const confirmed = confirmMovement(
+            db,
+            { id: op.entity_id, clientUuid: op.client_uuid },
+            op.payload,
+            actor,
+            ipAddress
+          );
+          results.push({ op_id: op.op_id, status: "applied", record: confirmed });
+          break;
+        }
+        case "movement.complete": {
+          const completed = completeMovement(
+            db,
+            { id: op.entity_id, clientUuid: op.client_uuid },
+            op.payload,
+            actor,
+            ipAddress
+          );
+          results.push({ op_id: op.op_id, status: "applied", record: completed.item });
+          break;
+        }
+        case "movement.add_event": {
+          const added = addMovementEvent(
+            db,
+            { id: op.entity_id, clientUuid: op.client_uuid },
+            op.payload,
+            actor,
+            ipAddress
+          );
+          results.push({ op_id: op.op_id, status: "applied", record: added.item });
+          break;
+        }
         case "sector.create": {
           const existing = db
             .prepare("SELECT * FROM catalog_sectors WHERE LOWER(name) = LOWER(?)")
@@ -152,16 +218,24 @@ export function processSyncBatch(
   return results;
 }
 
-export function buildSyncSnapshot(db: DatabaseSync) {
+export function buildSyncSnapshot(db: DatabaseSync, actor?: AuthUser) {
+  const canReadMovements = !actor || hasAnyUserPermission(actor, ["painel", "movimentacoes", "calendario", "inventario", "backup"]);
+  const canReadEquipments = !actor || hasAnyUserPermission(actor, ["inventario", "movimentacoes", "painel", "calendario", "backup"]);
+  const canReadCatalogs = !actor || hasAnyUserPermission(actor, ["cadastros", "inventario", "movimentacoes", "painel", "calendario"]);
+  const canReadUsers = !actor || hasAnyUserPermission(actor, ["equipe", "auditoria"]);
+
   return {
     server_time: new Date().toISOString(),
     settings: getPublicSettings(db),
-    movements: listMovements(db, { includeFinished: true }),
-    catalog_equipments: listCatalogEquipments(db, true),
-    catalog_sectors: listCatalogSectors(db, true),
-    catalog_categories: listCatalogCategories(db, true),
-    catalog_locations: listCatalogLocations(db, true),
-    suggestions: getSuggestions(db),
-    users: listUsers(db)
+    movements: canReadMovements ? listMovements(db, { includeFinished: true }) : [],
+    movement_events: canReadMovements ? listMovementEvents(db) : [],
+    catalog_equipments: canReadEquipments ? listCatalogEquipments(db, true) : [],
+    catalog_sectors: canReadCatalogs ? listCatalogSectors(db, true) : [],
+    catalog_categories: canReadCatalogs ? listCatalogCategories(db, true) : [],
+    catalog_locations: canReadCatalogs ? listCatalogLocations(db, true) : [],
+    suggestions: canReadCatalogs
+      ? getSuggestions(db)
+      : { equipments: [], sectors: [], categories: [], locations: [], people: [], reasons: [] },
+    users: canReadUsers ? listUsers(db) : []
   };
 }
