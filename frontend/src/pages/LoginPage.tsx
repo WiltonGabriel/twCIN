@@ -8,7 +8,7 @@ interface LoginPageProps {
   settings: PublicSettings;
   onLogin: (username: string, password: string) => Promise<unknown>;
   onSetupInitial: (payload: {
-    full_name: string;
+    full_name?: string;
     username: string;
     password: string;
     app_name?: string;
@@ -28,9 +28,9 @@ export function LoginPage({
   onSetupInitial,
   onRestoreInitial
 }: LoginPageProps) {
-  const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState(() => (needsSetup ? "admin" : ""));
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   useEffect(() => {
     if (needsSetup) {
@@ -56,9 +56,13 @@ export function LoginPage({
           setSubmitting(false);
           return;
         }
+        if (password !== confirmPassword) {
+          setError("A confirmação da senha não confere.");
+          setSubmitting(false);
+          return;
+        }
         await onSetupInitial({
-          full_name: fullName.trim(),
-          username: username.trim(),
+          username: "admin",
           password,
           org_name: orgName.trim() || undefined
         });
@@ -192,36 +196,19 @@ export function LoginPage({
         ) : (
         <form method="POST" onSubmit={handleSubmit} className="space-y-4">
           {needsSetup && (
-            <>
-              <div className="space-y-1.5">
-                <label htmlFor="setup-org" className="block text-sm font-medium">
-                  Nome da organização / setor
-                </label>
-                <input
-                  id="setup-org"
-                  name="org_name"
-                  type="text"
-                  value={orgName}
-                  onChange={(e) => setOrgName(e.target.value)}
-                  className="tw-input"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="setup-fullname" className="block text-sm font-medium">
-                  Seu nome completo <span aria-hidden="true">*</span>
-                </label>
-                <input
-                  id="setup-fullname"
-                  name="full_name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="tw-input"
-                />
-              </div>
-            </>
+            <div className="space-y-1.5">
+              <label htmlFor="setup-org" className="block text-sm font-medium">
+                Nome da organização / setor
+              </label>
+              <input
+                id="setup-org"
+                name="org_name"
+                type="text"
+                value={orgName}
+                onChange={(e) => setOrgName(e.target.value)}
+                className="tw-input"
+              />
+            </div>
           )}
 
           <div className="space-y-1.5">
@@ -264,7 +251,7 @@ export function LoginPage({
               name="password"
               type="password"
               autoComplete={needsSetup ? "new-password" : "current-password"}
-              enterKeyHint="done"
+              enterKeyHint={needsSetup ? "next" : "done"}
               minLength={needsSetup ? 8 : 1}
               required
               value={password}
@@ -275,6 +262,29 @@ export function LoginPage({
               className="tw-input"
             />
           </div>
+
+          {needsSetup && (
+            <div className="space-y-1.5">
+              <label htmlFor="setup-confirm-password" className="block text-sm font-medium">
+                Confirmar senha <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id="setup-confirm-password"
+                name="confirm_password"
+                type="password"
+                autoComplete="new-password"
+                enterKeyHint="done"
+                minLength={8}
+                required
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (error) setError(null);
+                }}
+                className="tw-input"
+              />
+            </div>
+          )}
 
           {error && (
             <div

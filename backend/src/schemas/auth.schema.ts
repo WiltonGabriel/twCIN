@@ -7,7 +7,7 @@ export const loginSchema = z.object({
 });
 
 export const setupSchema = z.object({
-  full_name: z.string().trim().min(2).max(100),
+  full_name: z.string().trim().min(2).max(100).optional(),
   username: z
     .string()
     .trim()

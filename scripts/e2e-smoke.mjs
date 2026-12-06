@@ -218,23 +218,22 @@ try {
   await cdp.connect();
   await cdp.send("Page.navigate", { url: baseUrl });
 
-  // 3. Setup inicial pela interface real no navegador
-  await cdp.waitFor(`document.querySelector('input[autocomplete="name"]')`);
+  // 3. Setup inicial pela interface real no navegador (usuário padrão admin)
+  await cdp.waitFor(`document.querySelector('input[name="confirm_password"]')`);
   await cdp.eval(`(() => {
     const setVal = (el, val) => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(el, val);
       el.dispatchEvent(new Event('input', { bubbles: true }));
     };
-    setVal(document.querySelector('input[autocomplete="name"]'), 'Admin E2E');
-    setVal(document.querySelector('input[autocomplete="username"]'), 'admine2e');
-    setVal(document.querySelector('input[autocomplete="new-password"]'), 'SenhaE2E2026');
+    setVal(document.querySelector('input[name="password"]'), 'SenhaE2E2026');
+    setVal(document.querySelector('input[name="confirm_password"]'), 'SenhaE2E2026');
   })()`);
   await new Promise((r) => setTimeout(r, 80));
   await cdp.eval(`document.querySelector('form button[type="submit"]').click()`);
 
   // 4. Valida carregamento do AppShell após login, registro rápido de Entrada, gaveta e navegação
-  await cdp.waitFor(`document.body.innerText.includes('Admin E2E') && document.body.innerText.includes('Calendário')`);
+  await cdp.waitFor(`document.body.innerText.includes('Administrador') && document.body.innerText.includes('Calendário')`);
   await cdp.eval(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Nova movimentação')).click()`);
   await cdp.waitFor(`document.querySelector('dialog[open]')`);
   await cdp.eval(`(() => {

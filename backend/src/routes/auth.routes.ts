@@ -57,6 +57,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       const parsed = setupSchema.parse(request.body);
       const now = new Date().toISOString();
       const normalizedUsername = parsed.username.toLowerCase();
+      const fullName = parsed.full_name?.trim() || "Administrador";
 
       const createdUser = withTransaction(db, () => {
         const countRow = db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number };
@@ -68,7 +69,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
           INSERT INTO users (
             full_name, username, password_hash, active, role, must_change_password, token_version, last_login_at, password_changed_at, created_at, updated_at
           ) VALUES (?, ?, ?, 1, 'admin', 0, 1, ?, ?, ?, ?)
-        `).run(parsed.full_name.trim(), normalizedUsername, hashPassword(parsed.password), now, now, now, now);
+        `).run(fullName, normalizedUsername, hashPassword(parsed.password), now, now, now, now);
 
         const upsertSetting = db.prepare(`
           INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
@@ -84,18 +85,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         const userId = Number(info.lastInsertRowid);
         writeAuditLog(db, {
           userId,
-          userName: parsed.full_name.trim(),
+          userName: fullName,
           action: "CREATE",
           entity: "user",
           entityId: userId,
-          summary: `Usuário inicial criado no setup: ${parsed.full_name.trim()} (@${normalizedUsername})`,
+          summary: `Usuário inicial criado no setup: ${fullName} (@${normalizedUsername})`,
           ipAddress: request.ip
         });
 
         return {
           id: userId,
           username: normalizedUsername,
-          full_name: parsed.full_name.trim(),
+          full_name: fullName,
           role: "admin",
           must_change_password: false,
           last_login_at: now,
