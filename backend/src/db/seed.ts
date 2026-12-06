@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { EnvConfig } from "../config/env.js";
+import { writeAuditLog } from "../security/audit.js";
 import { hashPassword } from "../security/password.js";
 import { withTransaction } from "./connection.js";
 
@@ -42,4 +43,55 @@ export function seedInitialData(db: DatabaseSync, env: EnvConfig): void {
       }
     }
   });
+}
+
+/**
+ * Permite redefinir a senha do usuário principal (`admin`, ou o primeiro usuário cadastrado)
+ * definindo `ADMIN_RESET_PASSWORD` no arquivo `.env` / variáveis do servidor e reiniciando.
+ */
+export function applyAdminPasswordReset(db: DatabaseSync, env: EnvConfig): void {
+  const nextPassword = env.adminResetPassword;
+  if (!nextPassword) return;
+
+  if (nextPassword.length < 8) {
+    console.warn("[twCIN] AVISO: ADMIN_RESET_PASSWORD ignorada — a senha deve ter no mínimo 8 caracteres.");
+    return;
+  }
+
+  const target = (db
+    .prepare("SELECT id, username, full_name FROM users WHERE LOWER(username) = 'admin' LIMIT 1")
+    .get() ||
+    db.prepare("SELECT id, username, full_name FROM users ORDER BY id ASC LIMIT 1").get()) as
+    | { id: number; username: string; full_name: string }
+    | undefined;
+
+  if (!target) return;
+
+  const now = new Date().toISOString();
+  withTransaction(db, () => {
+    db.prepare(`
+      UPDATE users
+      SET password_hash = ?,
+          active = 1,
+          must_change_password = 1,
+          token_version = token_version + 1,
+          password_changed_at = ?,
+          updated_at = ?
+      WHERE id = ?
+    `).run(hashPassword(nextPassword), now, now, target.id);
+
+    writeAuditLog(db, {
+      userId: target.id,
+      userName: target.full_name,
+      action: "PASSWORD_CHANGE",
+      entity: "user",
+      entityId: target.id,
+      summary: `Senha de @${target.username} redefinida via arquivo de configuração (ADMIN_RESET_PASSWORD)`,
+      ipAddress: "local-config"
+    });
+  });
+
+  console.info(
+    `[twCIN] Senha do usuário @${target.username} redefinida via ADMIN_RESET_PASSWORD. Remova essa variável do .env após entrar.`
+  );
 }

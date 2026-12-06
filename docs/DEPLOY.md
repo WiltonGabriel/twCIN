@@ -121,3 +121,4 @@ Consulte [`backend/.env.example`](../backend/.env.example) (copiado como `data/t
 | `COOKIE_SECURE` | `false` | Defina `true` apenas quando publicar atrás de HTTPS |
 | `TRUST_PROXY` | `false` | Defina `true` ou IP do proxy reverso (Caddy/Nginx/IIS) |
 | `CORS_ORIGIN` | `http://localhost:5173` | Origens extras permitidas (com `SERVE_FRONTEND=true`, acessos pelo mesmo IP/host já são aceitos) |
+| `ADMIN_RESET_PASSWORD` | vazio | Senha temporária (>= 8 caracteres) para redefinir a senha do `@admin` ao reiniciar o servidor; remova após usar |

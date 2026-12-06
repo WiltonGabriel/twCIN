@@ -1,5 +1,5 @@
 import { Database, Upload } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, readFileAsBase64 } from "../services/api";
 import type { PublicSettings } from "../types";
 
@@ -29,8 +29,14 @@ export function LoginPage({
   onRestoreInitial
 }: LoginPageProps) {
   const [fullName, setFullName] = useState("");
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(() => (needsSetup ? "admin" : ""));
   const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    if (needsSetup) {
+      setUsername("admin");
+    }
+  }, [needsSetup]);
   const [orgName, setOrgName] = useState(settings.org_name || "Setor de TI");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -220,7 +226,7 @@ export function LoginPage({
 
           <div className="space-y-1.5">
             <label htmlFor="login-username" className="block text-sm font-medium">
-              Usuário <span aria-hidden="true">*</span>
+              {needsSetup ? "Usuário principal" : "Usuário"} <span aria-hidden="true">*</span>
             </label>
             <input
               id="login-username"
@@ -232,13 +238,21 @@ export function LoginPage({
               spellCheck={false}
               enterKeyHint="next"
               required
-              value={username}
+              readOnly={needsSetup}
+              value={needsSetup ? "admin" : username}
               onChange={(e) => {
+                if (needsSetup) return;
                 setUsername(e.target.value);
                 if (error) setError(null);
               }}
               className="tw-input"
+              style={needsSetup ? { opacity: 0.85, fontWeight: 600 } : undefined}
             />
+            {needsSetup && (
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                O primeiro acesso sempre usa o usuário <strong className="font-mono">admin</strong>. A senha pode ser redefinida via <code className="font-mono">ADMIN_RESET_PASSWORD</code> no <code className="font-mono">.env</code>.
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">

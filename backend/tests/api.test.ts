@@ -1591,4 +1591,58 @@ describe("twCIN API — fluxo operacional v2", () => {
     assert.ok(Array.isArray(syncRes.body.snapshot.movement_events));
     assert.ok(syncRes.body.snapshot.movement_events.some((ev: { movement_id: number }) => ev.movement_id === entSync.id));
   });
+
+  it("redefine a senha do usuário admin via ADMIN_RESET_PASSWORD no startup", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "twcin-reset-"));
+    const dbFile = path.join(tmpDir, "twcin.db");
+    const envBase: EnvConfig = {
+      port: 0,
+      host: "127.0.0.1",
+      corsOrigin: "http://localhost:5173",
+      cookieSecure: false,
+      jwtSecret: "reset-secret-super-seguro-32-caracteres",
+      dbPath: dbFile
+    };
+
+    const first = await buildApp({ env: envBase });
+    const setupRes = await first.app.inject({
+      method: "POST",
+      url: "/api/auth/setup",
+      payload: { full_name: "Admin TI", username: "admin", password: "SenhaAntiga123" }
+    });
+    assert.equal(setupRes.statusCode, 201);
+    const oldCookie = setupRes.headers["set-cookie"] as string;
+    await first.app.close();
+
+    const second = await buildApp({
+      env: { ...envBase, adminResetPassword: "NovaSenhaTemp456" }
+    });
+
+    // Token antigo foi invalidado pelo incremento de token_version
+    const staleMe = await second.app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: oldCookie }
+    });
+    assert.equal(staleMe.statusCode, 401);
+
+    // Senha antiga falha, nova senha funciona e exige troca no login
+    const failOld = await second.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: "admin", password: "SenhaAntiga123" }
+    });
+    assert.equal(failOld.statusCode, 401);
+
+    const okNew = await second.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: "admin", password: "NovaSenhaTemp456" }
+    });
+    assert.equal(okNew.statusCode, 200);
+    assert.equal(okNew.json().user.must_change_password, true);
+
+    await second.app.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
 });

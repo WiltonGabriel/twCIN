@@ -11,7 +11,7 @@ import { ZodError } from "zod";
 import type { EnvConfig } from "./config/env.js";
 import { openDatabase } from "./db/connection.js";
 import { runMigrations } from "./db/migrations/index.js";
-import { seedInitialData } from "./db/seed.js";
+import { applyAdminPasswordReset, seedInitialData } from "./db/seed.js";
 import { registerAuditRoutes } from "./routes/audit.routes.js";
 import { registerAuthRoutes } from "./routes/auth.routes.js";
 import { registerBackupRoutes } from "./routes/backup.routes.js";
@@ -52,6 +52,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
 
   runMigrations(db);
   seedInitialData(db, env);
+  applyAdminPasswordReset(db, env);
 
   const serverOptions: FastifyHttpOptions<http.Server> = {
     logger: options.logger ?? false,
