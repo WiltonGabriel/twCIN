@@ -1,8 +1,8 @@
 import { KeyRound, Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { OnlineOnlyNotice } from "../components/OnlineOnlyNotice";
+import { OnlineOnlyNotice } from "../components/common/OnlineOnlyNotice";
 import { apiRequest } from "../services/api";
-import type { AuthUser, TiUser, UserRole } from "../types";
+import type { AuthUser, TiUser } from "../types";
 
 interface UsuariosPageProps {
   users: TiUser[];
@@ -22,7 +22,6 @@ export function UsuariosPage({ users, currentUser, online, onRefresh }: Usuarios
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("tecnico");
   const [mustChangeOnFirst, setMustChangeOnFirst] = useState(true);
 
   const [search, setSearch] = useState("");
@@ -32,7 +31,7 @@ export function UsuariosPage({ users, currentUser, online, onRefresh }: Usuarios
   const [saving, setSaving] = useState(false);
 
   const [editing, setEditing] = useState<
-    (TiUser & { newPassword: string; mustChange: boolean; nextRole: UserRole }) | null
+    (TiUser & { newPassword: string; mustChange: boolean }) | null
   >(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -74,14 +73,13 @@ export function UsuariosPage({ users, currentUser, online, onRefresh }: Usuarios
           full_name: fullName,
           username,
           password,
-          role,
+          role: "admin",
           must_change_password: mustChangeOnFirst
         })
       });
       setFullName("");
       setUsername("");
       setPassword("");
-      setRole("tecnico");
       setMustChangeOnFirst(true);
       await onRefresh();
     } catch (err) {
@@ -132,7 +130,6 @@ export function UsuariosPage({ users, currentUser, online, onRefresh }: Usuarios
         body: JSON.stringify({
           full_name: editing.full_name,
           username: editing.username,
-          role: editing.nextRole,
           must_change_password: editing.mustChange,
           ...(editing.newPassword ? { password: editing.newPassword } : {})
         })
@@ -204,16 +201,6 @@ export function UsuariosPage({ users, currentUser, online, onRefresh }: Usuarios
               className="tw-input"
             />
           </div>
-          <div>
-            <label htmlFor="u-role" className="block text-xs font-medium mb-1">
-              Perfil
-            </label>
-            <select id="u-role" value={role} onChange={(e) => setRole(e.target.value as UserRole)} className="tw-input">
-              <option value="tecnico">Técnico (operações do dia a dia)</option>
-              <option value="admin">Administrador (equipe, regras e backup)</option>
-            </select>
-          </div>
-
           <label className="flex items-center gap-2 text-xs cursor-pointer pt-1">
             <input
               type="checkbox"
@@ -306,16 +293,6 @@ export function UsuariosPage({ users, currentUser, online, onRefresh }: Usuarios
                   <span
                     className="px-2 py-0.5 rounded text-xs font-medium"
                     style={
-                      u.role === "tecnico"
-                        ? { backgroundColor: "var(--surface-alt)", color: "var(--text-muted)" }
-                        : { backgroundColor: "var(--brand-soft)", color: "var(--brand)" }
-                    }
-                  >
-                    {u.role === "tecnico" ? "Técnico" : "Admin"}
-                  </span>
-                  <span
-                    className="px-2 py-0.5 rounded text-xs font-medium"
-                    style={
                       u.active === 1
                         ? { backgroundColor: "var(--ok-soft)", color: "var(--ok)" }
                         : { backgroundColor: "var(--cin-red-soft)", color: "var(--cin-red)" }
@@ -345,8 +322,7 @@ export function UsuariosPage({ users, currentUser, online, onRefresh }: Usuarios
                     setEditing({
                       ...u,
                       newPassword: "",
-                      mustChange: u.must_change_password === 1,
-                      nextRole: u.role === "tecnico" ? "tecnico" : "admin"
+                      mustChange: u.must_change_password === 1
                     })
                   }
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border cursor-pointer disabled:opacity-50"
@@ -399,19 +375,6 @@ export function UsuariosPage({ users, currentUser, online, onRefresh }: Usuarios
             <div>
               <label className="block text-xs font-medium mb-1">Usuário (login)</label>
               <input required value={editing.username} onChange={(e) => setEditing({ ...editing, username: e.target.value })} className="tw-input" />
-            </div>
-            <div>
-              <label htmlFor="edit-u-role" className="block text-xs font-medium mb-1">Perfil</label>
-              <select
-                id="edit-u-role"
-                value={editing.nextRole}
-                disabled={editing.id === currentUser.id}
-                onChange={(e) => setEditing({ ...editing, nextRole: e.target.value as UserRole })}
-                className="tw-input"
-              >
-                <option value="tecnico">Técnico</option>
-                <option value="admin">Administrador</option>
-              </select>
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Nova senha (opcional)</label>

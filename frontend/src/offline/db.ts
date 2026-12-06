@@ -5,6 +5,7 @@ import type {
   CatalogLocation,
   CatalogSector,
   EquipmentCondition,
+  MovementEventItem,
   MovementItem,
   PublicSettings,
   SuggestionsPayload,
@@ -18,9 +19,11 @@ export type SyncOperationType =
   | "movement.create"
   | "movement.update"
   | "movement.return"
+  | "movement.confirm"
+  | "movement.complete"
+  | "movement.add_event"
   | "sector.create";
 
-/** Registro otimista exibido enquanto a operação não chega ao servidor. */
 export type OptimisticRecord =
   | { table: "movements"; record: MovementItem }
   | { table: "equipments"; record: CatalogEquipment }
@@ -34,13 +37,11 @@ export interface SyncQueueEntry {
   client_uuid?: string;
   payload: Record<string, unknown>;
   created_at: string;
-  /** Usuário que fez a operação. A fila só é enviada com a sessão desse mesmo usuário. */
   user_id?: number;
-  /** Reaplicado na tela depois de cada snapshot, até a operação ser confirmada pelo servidor. */
   optimistic?: OptimisticRecord;
+  optimisticEvent?: MovementEventItem;
 }
 
-/** Operação recusada pelo servidor (conflito ou erro). Fica guardada até a pessoa decidir. */
 export interface FailedOpEntry extends Omit<SyncQueueEntry, "id"> {
   id?: number;
   failed_at: string;
@@ -56,6 +57,7 @@ export interface MetaEntry {
 
 class TwCinOfflineDb extends Dexie {
   movements!: Table<MovementItem, string>;
+  movementEvents!: Table<MovementEventItem, number>;
   equipments!: Table<CatalogEquipment, string>;
   sectors!: Table<CatalogSector, number>;
   locations!: Table<CatalogLocation, number>;
@@ -79,12 +81,15 @@ class TwCinOfflineDb extends Dexie {
       syncQueue: "++id, op_id, type, created_at, user_id",
       failedOps: "++id, op_id, user_id, failed_at"
     });
+    this.version(3).stores({
+      movements: "client_uuid, id, movement_type, status, out_at, scheduled_at, due_at",
+      movementEvents: "id, movement_id, event_at"
+    });
   }
 }
 
 export const offlineDb = new TwCinOfflineDb();
 
-/** Operações pertencem ao usuário que as criou; entradas antigas (sem user_id) valem para quem estiver logado. */
 export function belongsTo(entry: { user_id?: number }, userId: number): boolean {
   return entry.user_id === undefined || entry.user_id === userId;
 }
@@ -117,12 +122,7 @@ export async function getCachedSettings(): Promise<PublicSettings> {
       org_contact: "",
       loan_term_footer: "",
       logo_data_url: "",
-      theme_preset: "cin",
-      brand_color: "#002d6b",
-      accent_color: "#c81018",
-      bg_color: "",
-      bg_image_data_url: "",
-      bg_overlay_opacity: 85
+      loan_default_days: 7
     }
   );
 }
@@ -138,20 +138,19 @@ export async function getCachedSuggestions(): Promise<SuggestionsPayload> {
       equipments: [],
       sectors: [],
       locations: [],
-      people: []
+      people: [],
+      categories: [],
+      reasons: []
     }
   );
 }
 
-/**
- * Remove do aparelho os dados da organização e o que pertence ao usuário que está saindo.
- * Operações pendentes de OUTROS usuários (sessão expirada no mesmo aparelho) são preservadas.
- */
 export async function clearLocalDataForLogout(userId: number): Promise<void> {
   await offlineDb.transaction(
     "rw",
     [
       offlineDb.movements,
+      offlineDb.movementEvents,
       offlineDb.equipments,
       offlineDb.sectors,
       offlineDb.locations,
@@ -163,6 +162,7 @@ export async function clearLocalDataForLogout(userId: number): Promise<void> {
     async () => {
       await Promise.all([
         offlineDb.movements.clear(),
+        offlineDb.movementEvents.clear(),
         offlineDb.equipments.clear(),
         offlineDb.sectors.clear(),
         offlineDb.locations.clear(),
@@ -179,12 +179,12 @@ export async function clearLocalDataForLogout(userId: number): Promise<void> {
   );
 }
 
-/** Remove todos os dados em cache local (ex.: após restauração de backup). */
 export async function clearAllLocalData(): Promise<void> {
   await offlineDb.transaction(
     "rw",
     [
       offlineDb.movements,
+      offlineDb.movementEvents,
       offlineDb.equipments,
       offlineDb.sectors,
       offlineDb.locations,
@@ -196,6 +196,7 @@ export async function clearAllLocalData(): Promise<void> {
     async () => {
       await Promise.all([
         offlineDb.movements.clear(),
+        offlineDb.movementEvents.clear(),
         offlineDb.equipments.clear(),
         offlineDb.sectors.clear(),
         offlineDb.locations.clear(),
@@ -209,13 +210,12 @@ export async function clearAllLocalData(): Promise<void> {
   );
 }
 
-/** Atualiza otimisticamente a situação do equipamento no cache local após saída/devolução offline. */
 export async function applyLocalEquipmentCondition(
   equipmentId: number | null | undefined,
-  nextCondition: EquipmentCondition,
+  nextCondition: EquipmentCondition | null,
   bumpVersion: boolean
 ): Promise<void> {
-  if (!equipmentId) return;
+  if (!equipmentId || !nextCondition) return;
   const eq = await offlineDb.equipments.where("id").equals(equipmentId).first();
   if (!eq || eq.condition_status === nextCondition) return;
   await offlineDb.equipments.put({

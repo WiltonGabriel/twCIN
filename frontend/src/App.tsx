@@ -1,26 +1,37 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { AppShell } from "./components/AppShell";
-import type { PdfPayload } from "./components/PdfModal";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { AppShell } from "./components/layout/AppShell";
+import { MovementDetailDrawer } from "./components/movements/MovementDetailDrawer";
+import { MovementFormModal, type MovementFormInitial } from "./components/movements/MovementFormModal";
+import type { PdfPayload } from "./components/pdf/PdfModal";
 import { useAuth } from "./hooks/useAuth";
 import { usePwaInstall } from "./hooks/usePwaInstall";
-import { useSyncData } from "./hooks/useSyncData";
+import { useSyncData } from "./hooks/sync";
 import { useTheme } from "./hooks/useTheme";
 import { clearAllLocalData } from "./offline/db";
 import { getPendingSyncCount } from "./offline/syncEngine";
-import { apiRequest } from "./services/api";
 import type { SettingsTab } from "./pages/ConfiguracoesPage";
 import { ForcePasswordChangePage } from "./pages/ForcePasswordChangePage";
-import { InicioPage } from "./pages/InicioPage";
 import { LoginPage } from "./pages/LoginPage";
+import { PainelPage } from "./pages/PainelPage";
+import { apiRequest } from "./services/api";
 import { applyOrganizationAppearance } from "./theme/appearance";
-import type { PageKey, PublicSettings } from "./types";
+import type { MovementItem, MovementType, PageKey } from "./types";
+import { isMovementOpen, isOverdue, isScheduleOverdue } from "./types/labels";
 
-const EquipamentosPage = lazy(() => import("./pages/EquipamentosPage").then((m) => ({ default: m.EquipamentosPage })));
-const MovimentacoesPage = lazy(() => import("./pages/MovimentacoesPage").then((m) => ({ default: m.MovimentacoesPage })));
-const SetoresPage = lazy(() => import("./pages/SetoresPage").then((m) => ({ default: m.SetoresPage })));
-const ConfiguracoesPage = lazy(() => import("./pages/ConfiguracoesPage").then((m) => ({ default: m.ConfiguracoesPage })));
-const PdfModal = lazy(() => import("./components/PdfModal").then((m) => ({ default: m.PdfModal })));
-const AuditDrawer = lazy(() => import("./components/AuditDrawer").then((m) => ({ default: m.AuditDrawer })));
+const MovimentacoesPage = lazy(() =>
+  import("./pages/MovimentacoesPage").then((m) => ({ default: m.MovimentacoesPage }))
+);
+const CalendarioPage = lazy(() =>
+  import("./pages/CalendarioPage").then((m) => ({ default: m.CalendarioPage }))
+);
+const AcervoSetoresPage = lazy(() =>
+  import("./pages/AcervoSetoresPage").then((m) => ({ default: m.AcervoSetoresPage }))
+);
+const ConfiguracoesPage = lazy(() =>
+  import("./pages/ConfiguracoesPage").then((m) => ({ default: m.ConfiguracoesPage }))
+);
+const PdfModal = lazy(() => import("./components/pdf/PdfModal").then((m) => ({ default: m.PdfModal })));
+const AuditDrawer = lazy(() => import("./components/common/AuditDrawer").then((m) => ({ default: m.AuditDrawer })));
 
 function PageFallback() {
   return (
@@ -46,27 +57,24 @@ export function App() {
   } = useAuth();
   const { preference, systemTheme, setPreference } = useTheme();
   const pwa = usePwaInstall();
+
   const [activePage, setActivePage] = useState<PageKey>("inicio");
-  // Seção inicial de Configurações + chave para remontar quando abrimos uma seção específica.
   const [settingsTarget, setSettingsTarget] = useState<{ tab: SettingsTab | undefined; key: number }>({
     tab: undefined,
     key: 0
   });
+  const [formInitial, setFormInitial] = useState<MovementFormInitial | null>(null);
+  const [selectedMovementUuid, setSelectedMovementUuid] = useState<string | null>(null);
   const [pdfPayload, setPdfPayload] = useState<PdfPayload | null>(null);
-  const [auditTarget, setAuditTarget] = useState<{
-    entity: string;
-    entityId: number;
-    title: string;
-  } | null>(null);
-  const [previewAppearance, setPreviewAppearance] = useState<PublicSettings | null>(null);
+  const [auditTarget, setAuditTarget] = useState<{ entity: string; entityId: number; title: string } | null>(null);
   const [logoutPrompt, setLogoutPrompt] = useState<{ pendingCount: number } | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const logoutDialogRef = useRef<HTMLDialogElement>(null);
 
   const resolvedTheme = preference === "system" ? systemTheme : preference;
   useEffect(() => {
-    applyOrganizationAppearance(previewAppearance ?? settings, resolvedTheme);
-  }, [previewAppearance, settings, resolvedTheme]);
+    applyOrganizationAppearance(settings, resolvedTheme);
+  }, [settings, resolvedTheme]);
 
   useEffect(() => {
     const dialog = logoutDialogRef.current;
@@ -89,6 +97,23 @@ export function App() {
   const readyUser = user && !user.must_change_password ? user : null;
   const syncData = useSyncData(readyUser, () => setUser(null), setSettings);
 
+  const selectedMovement = useMemo(
+    () =>
+      selectedMovementUuid
+        ? syncData.movements.find((m) => m.client_uuid === selectedMovementUuid) ?? null
+        : null,
+    [selectedMovementUuid, syncData.movements]
+  );
+
+  const navBadges = useMemo(() => {
+    const now = Date.now();
+    const openMovements = syncData.movements.filter((m) => isMovementOpen(m)).length;
+    const scheduledAlerts = syncData.movements.filter(
+      (m) => m.status === "agendado" || isOverdue(m, now) || isScheduleOverdue(m, now)
+    ).length;
+    return { openMovements, scheduledAlerts };
+  }, [syncData.movements]);
+
   const navigate = (page: PageKey) => {
     if (page === "configuracoes") setSettingsTarget((s) => ({ tab: undefined, key: s.key + 1 }));
     setActivePage(page);
@@ -97,6 +122,14 @@ export function App() {
   const openSettings = (tab: SettingsTab) => {
     setSettingsTarget((s) => ({ tab, key: s.key + 1 }));
     setActivePage("configuracoes");
+  };
+
+  const openNewMovement = (type?: MovementType) => {
+    setFormInitial({ mode: "create", initialType: type });
+  };
+
+  const openScheduleForDate = (dateKey: string) => {
+    setFormInitial({ mode: "create", initialScheduledDate: dateKey });
   };
 
   const requestLogout = async () => {
@@ -223,8 +256,11 @@ export function App() {
         settings={settings}
         activePage={activePage}
         onNavigate={navigate}
+        onNewMovement={() => openNewMovement()}
         onOpenAccount={() => openSettings("conta")}
         onLogout={() => void requestLogout()}
+        themePreference={preference}
+        onChangeTheme={setPreference}
         online={syncData.online}
         pendingCount={syncData.pendingCount}
         failedCount={syncData.failedOps.length}
@@ -234,130 +270,171 @@ export function App() {
         onClearSyncNotice={syncData.clearSyncNotice}
         onSyncNow={() => void syncData.syncNow({ manual: true })}
         onOpenSync={() => openSettings("sincronizacao")}
+        badges={navBadges}
       >
-      {activePage === "inicio" && (
-        <InicioPage
+        {activePage === "inicio" && (
+          <PainelPage
+            equipments={syncData.equipments}
+            movements={syncData.movements}
+            onNavigate={navigate}
+            onNewMovement={openNewMovement}
+            onSelectMovement={(m) => setSelectedMovementUuid(m.client_uuid)}
+            onQuickConfirm={(m) => syncData.confirmMovement(m)}
+            onQuickReturn={(m) => syncData.completeMovement(m, { outcome: "devolvido" }).then(() => undefined)}
+          />
+        )}
+
+        {activePage === "movimentacoes" && (
+          <Suspense fallback={<PageFallback />}>
+            <MovimentacoesPage
+              items={syncData.movements}
+              equipments={syncData.equipments}
+              sectors={syncData.sectors}
+              onNewMovement={openNewMovement}
+              onSelectMovement={(m) => setSelectedMovementUuid(m.client_uuid)}
+              onQuickConfirm={(m) => syncData.confirmMovement(m)}
+              onQuickReturn={(m) => syncData.completeMovement(m, { outcome: "devolvido" }).then(() => undefined)}
+              onPrintSingle={(item) => setPdfPayload({ kind: "movement", item })}
+              onPrintList={(list, title = "Movimentações de TI") =>
+                setPdfPayload({ kind: "movements_report", title, items: list, issuedBy: user.full_name })
+              }
+            />
+          </Suspense>
+        )}
+
+        {activePage === "calendario" && (
+          <Suspense fallback={<PageFallback />}>
+            <CalendarioPage
+              movements={syncData.movements}
+              onSelectMovement={(m) => setSelectedMovementUuid(m.client_uuid)}
+              onScheduleForDate={openScheduleForDate}
+            />
+          </Suspense>
+        )}
+
+        {activePage === "acervo" && (
+          <Suspense fallback={<PageFallback />}>
+            <AcervoSetoresPage
+              sectors={syncData.sectors}
+              equipments={syncData.equipments}
+              movements={syncData.movements}
+              suggestions={syncData.suggestions}
+              onSelectMovement={(m) => setSelectedMovementUuid(m.client_uuid)}
+              onMoveEquipment={(eq) =>
+                setFormInitial({ mode: "create", initialType: "saida", initialEquipment: eq })
+              }
+              onCreateEquipment={syncData.createEquipment}
+              onUpdateEquipment={syncData.updateEquipment}
+              onCreateSector={syncData.createSector}
+              onOpenEquipmentAudit={(eq) =>
+                setAuditTarget({ entity: "catalog_equipment", entityId: eq.id, title: eq.name })
+              }
+              onPrintMovement={(item) => setPdfPayload({ kind: "movement", item })}
+              onPrintEquipmentsReport={(list, title = "Catálogo de equipamentos") =>
+                setPdfPayload({ kind: "equipments_report", title, items: list, issuedBy: user.full_name })
+              }
+              onPrintDossier={(dossier) =>
+                setPdfPayload({ kind: "sector_dossier", ...dossier, issuedBy: user.full_name })
+              }
+            />
+          </Suspense>
+        )}
+
+        {activePage === "configuracoes" && (
+          <Suspense fallback={<PageFallback />}>
+            <ConfiguracoesPage
+              key={settingsTarget.key}
+              initialTab={settingsTarget.tab}
+              user={user}
+              settings={settings}
+              preference={preference}
+              systemTheme={systemTheme}
+              pwa={pwa}
+              users={syncData.users}
+              equipments={syncData.equipments}
+              movements={syncData.movements}
+              sectors={syncData.sectors}
+              locations={syncData.locations}
+              suggestions={syncData.suggestions}
+              online={syncData.online}
+              syncing={syncData.syncing}
+              pendingCount={syncData.pendingCount}
+              failedOps={syncData.failedOps}
+              onSyncNow={() => void syncData.syncNow({ manual: true })}
+              onRetryFailed={syncData.retryFailed}
+              onDiscardFailed={syncData.discardFailed}
+              onCreateSector={syncData.createSector}
+              onRefresh={syncData.syncNow}
+              onChangeTheme={setPreference}
+              onChangePassword={changePassword}
+              onSettingsUpdated={(updated) => setSettings(updated)}
+              onBackupRestored={handleBackupRestored}
+              onLogoutAll={handleLogoutAll}
+            />
+          </Suspense>
+        )}
+
+        <MovementFormModal
+          open={Boolean(formInitial)}
+          initial={formInitial}
           equipments={syncData.equipments}
           movements={syncData.movements}
-          onNavigate={navigate}
-          onQuickUpdateEquipment={syncData.updateEquipment}
-          onQuickReturnMovement={syncData.returnMovement}
-          onPrintMovement={(item) => setPdfPayload({ kind: "movement", item })}
+          sectors={syncData.sectors}
+          locations={syncData.locations}
+          suggestions={syncData.suggestions}
+          loanDefaultDays={settings.loan_default_days ?? 7}
+          onCreateSector={syncData.createSector}
+          onCreate={async (payload) => {
+            const created = await syncData.createMovement(payload);
+            if (created) setSelectedMovementUuid(created.client_uuid);
+            return created;
+          }}
+          onUpdate={syncData.updateMovement}
+          onClose={() => setFormInitial(null)}
         />
-      )}
 
-      {activePage === "equipamentos" && (
-        <Suspense fallback={<PageFallback />}>
-          <EquipamentosPage
-            equipments={syncData.equipments}
-            movements={syncData.movements}
-            sectors={syncData.sectors}
-            suggestions={syncData.suggestions}
-            onCreate={syncData.createEquipment}
-            onUpdate={syncData.updateEquipment}
-            onReturnToOwner={syncData.returnEquipmentToOwner}
-            onCreateSector={syncData.createSector}
-            onOpenAudit={(item) => setAuditTarget({ entity: "catalog_equipment", entityId: item.id, title: item.name })}
-            onPrintReport={(list, title = "Equipamentos sob responsabilidade do TI") =>
-              setPdfPayload({
-                kind: "equipments_report",
-                title,
-                items: list,
-                issuedBy: user.full_name
-              })
-            }
-            onPrintReceipt={(item) => setPdfPayload({ kind: "equipment_receipt", item })}
-          />
-        </Suspense>
-      )}
+        <MovementDetailDrawer
+          movement={selectedMovement}
+          allMovements={syncData.movements}
+          localEvents={selectedMovement ? syncData.eventsByMovementId.get(selectedMovement.id) ?? [] : []}
+          suggestions={syncData.suggestions}
+          online={syncData.online}
+          onSelectMovement={(m: MovementItem) => setSelectedMovementUuid(m.client_uuid)}
+          onEdit={(m) => setFormInitial({ mode: "edit", editingItem: m })}
+          onForward={(m) =>
+            setFormInitial({
+              mode: "create",
+              initialType: m.movement_type === "entrada" ? "saida" : "transferencia",
+              parentMovement: m
+            })
+          }
+          onUpdate={syncData.updateMovement}
+          onConfirm={syncData.confirmMovement}
+          onComplete={syncData.completeMovement}
+          onAddEvent={syncData.addMovementEvent}
+          onPrint={(item) => setPdfPayload({ kind: "movement", item })}
+          onOpenAudit={(item) =>
+            setAuditTarget({
+              entity: "movement",
+              entityId: item.id,
+              title: `${item.document_code} — ${item.equipment_name}`
+            })
+          }
+          onClose={() => setSelectedMovementUuid(null)}
+        />
 
-      {activePage === "movimentacoes" && (
-        <Suspense fallback={<PageFallback />}>
-          <MovimentacoesPage
-            items={syncData.movements}
-            equipments={syncData.equipments}
-            sectors={syncData.sectors}
-            locations={syncData.locations}
-            suggestions={syncData.suggestions}
-            online={syncData.online}
-            loanDefaultDays={settings.loan_default_days ?? 7}
-            onCreate={syncData.createMovement}
-            onUpdate={syncData.updateMovement}
-            onReturn={syncData.returnMovement}
-            onCreateSector={syncData.createSector}
-            onPrintSingle={(item) => setPdfPayload({ kind: "movement", item })}
-            onPrintList={(list, title = "Movimentações de equipamentos") =>
-              setPdfPayload({ kind: "movements_report", title, items: list, issuedBy: user.full_name })
-            }
-            onOpenAudit={(item) =>
-              setAuditTarget({ entity: "movement", entityId: item.id, title: `${item.document_code} — ${item.equipment_name}` })
-            }
-          />
-        </Suspense>
-      )}
-
-      {activePage === "setores" && (
-        <Suspense fallback={<PageFallback />}>
-          <SetoresPage
-            sectors={syncData.sectors}
-            equipments={syncData.equipments}
-            movements={syncData.movements}
-            onPrintMovement={(item) => setPdfPayload({ kind: "movement", item })}
-            onPrintEquipmentReceipt={(item) => setPdfPayload({ kind: "equipment_receipt", item })}
-            onPrintDossier={(dossier) =>
-              setPdfPayload({ kind: "sector_dossier", ...dossier, issuedBy: user.full_name })
-            }
-          />
-        </Suspense>
-      )}
-
-      {activePage === "configuracoes" && (
-        <Suspense fallback={<PageFallback />}>
-          <ConfiguracoesPage
-            key={settingsTarget.key}
-            initialTab={settingsTarget.tab}
-            user={user}
-            settings={settings}
-            preference={preference}
-            systemTheme={systemTheme}
-            pwa={pwa}
-            users={syncData.users}
-            equipments={syncData.equipments}
-            movements={syncData.movements}
-            sectors={syncData.sectors}
-            locations={syncData.locations}
-            suggestions={syncData.suggestions}
-            online={syncData.online}
-            syncing={syncData.syncing}
-            pendingCount={syncData.pendingCount}
-            failedOps={syncData.failedOps}
-            onSyncNow={() => void syncData.syncNow({ manual: true })}
-            onRetryFailed={syncData.retryFailed}
-            onDiscardFailed={syncData.discardFailed}
-            onCreateSector={syncData.createSector}
-            onRefresh={syncData.syncNow}
-            onChangeTheme={setPreference}
-            onChangePassword={changePassword}
-            onSettingsUpdated={(updated) => setSettings(updated)}
-            onPreviewAppearance={setPreviewAppearance}
-            onBackupRestored={handleBackupRestored}
-            onLogoutAll={handleLogoutAll}
-          />
-        </Suspense>
-      )}
-
-      {pdfPayload && (
-        <Suspense fallback={null}>
-          <PdfModal payload={pdfPayload} settings={settings} onClose={() => setPdfPayload(null)} />
-        </Suspense>
-      )}
-      {auditTarget && (
-        <Suspense fallback={null}>
-          <AuditDrawer target={auditTarget} onClose={() => setAuditTarget(null)} />
-        </Suspense>
-      )}
-    </AppShell>
-    {logoutDialog}
+        {pdfPayload && (
+          <Suspense fallback={null}>
+            <PdfModal payload={pdfPayload} settings={settings} onClose={() => setPdfPayload(null)} />
+          </Suspense>
+        )}
+        {auditTarget && (
+          <Suspense fallback={null}>
+            <AuditDrawer target={auditTarget} onClose={() => setAuditTarget(null)} />
+          </Suspense>
+        )}
+      </AppShell>
+      {logoutDialog}
     </>
   );
 }
