@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
+import { hasAnyUserPermission } from "../security/permissions.js";
 
 function positiveInt(value: string | undefined): number | undefined {
   if (!value) return undefined;
@@ -22,7 +23,7 @@ export function registerAuditRoutes(
    * Consulta da auditoria com paginação por cursor.
    * `before_id` = o `next_before_id` da página anterior. `from`/`to` = período (ISO ou AAAA-MM-DD).
    */
-  app.get("/api/audit", { preHandler: [requireAuth] }, async (request) => {
+  app.get("/api/audit", { preHandler: [requireAuth] }, async (request, reply) => {
     const query = request.query as {
       entity?: string;
       entity_id?: string;
@@ -35,14 +36,26 @@ export function registerAuditRoutes(
       q?: string;
     };
 
+    const entityId = positiveInt(query.entity_id);
+    const entity = query.entity?.trim();
+    const isScopedItemHistory =
+      entityId !== undefined && (entity === "movement" || entity === "catalog_equipment");
+
+    const allowed = isScopedItemHistory
+      ? hasAnyUserPermission(request.currentUser, ["auditoria", "movimentacoes", "inventario", "painel", "calendario"])
+      : hasAnyUserPermission(request.currentUser, ["auditoria"]);
+
+    if (!allowed) {
+      return reply.code(403).send({ error: "Você não tem permissão para acessar esta área." });
+    }
+
     const conditions: string[] = [];
     const params: Array<string | number> = [];
 
-    if (query.entity?.trim()) {
+    if (entity) {
       conditions.push("entity = ?");
-      params.push(query.entity.trim());
+      params.push(entity);
     }
-    const entityId = positiveInt(query.entity_id);
     if (entityId !== undefined) {
       conditions.push("entity_id = ?");
       params.push(entityId);

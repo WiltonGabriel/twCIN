@@ -299,21 +299,38 @@ try {
   await cdp.waitFor(`document.body.textContent.includes('PC Sala 09 E2E') && document.body.textContent.includes('Trajetória e atualizações')`);
   await cdp.eval(`document.querySelector('dialog.tw-drawer button[aria-label="Fechar detalhes"]').click()`);
 
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Movimentações')).click()`);
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="movimentacoes"]').click()`);
   await cdp.waitFor(`document.body.textContent.includes('PC Sala 09 E2E')`);
   await runAxeAudit("Movimentações");
 
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Calendário')).click()`);
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="calendario"]').click()`);
   await cdp.waitFor(`document.body.textContent.includes('Calendário operacional')`);
   await runAxeAudit("Calendário");
 
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Acervo & Setores')).click()`);
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="inventario"]').click()`);
   await cdp.waitFor(`document.body.textContent.includes('Do setor atualmente no TI')`);
-  await runAxeAudit("Acervo & Setores");
+  await runAxeAudit("Inventário");
 
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Configurações')).click()`);
-  await cdp.waitFor(`document.body.innerText.includes('Organização') && document.body.innerText.includes('Sincronização')`);
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="cadastros"]').click()`);
+  await cdp.waitFor(`document.body.innerText.includes('Setores de destino') && document.body.innerText.includes('Categorias de equipamentos')`);
+  await runAxeAudit("Cadastros");
+
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="equipe"]').click()`);
+  await cdp.waitFor(`document.body.innerText.includes('Conta principal') && document.body.innerText.includes('Acesso:')`);
+  await runAxeAudit("Equipe");
+
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="auditoria"]').click()`);
+  await cdp.waitFor(`document.body.innerText.includes('Trilha imutável') && document.body.innerText.includes('Gerar PDF')`);
+  await runAxeAudit("Auditoria");
+
+  await cdp.eval(`document.querySelector('nav button[data-nav-key="configuracoes"]').click()`);
+  await cdp.waitFor(`document.body.innerText.includes('Instituição') && document.body.innerText.includes('Sincronização') && document.body.innerText.includes('Backup') && document.body.innerText.includes('Sobre')`);
   await runAxeAudit("Configurações");
+
+  // Testa recolher e expandir barra lateral
+  await cdp.eval(`document.querySelector('button[aria-label="Recolher barra lateral"]').click()`);
+  await cdp.waitFor(`Boolean(document.querySelector('button[aria-label="Expandir barra lateral"]'))`);
+  await cdp.eval(`document.querySelector('button[aria-label="Expandir barra lateral"]').click()`);
 
   assert.equal(cdp.errors.length, 0, `Erros JS inesperados no navegador: ${cdp.errors.join("; ")}`);
 

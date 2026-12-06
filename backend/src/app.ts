@@ -189,7 +189,11 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   registerAuditRoutes(app, db, requireAuth);
   registerSettingsRoutes(app, db, requireAuth);
   registerSyncRoutes(app, db, requireAuth);
-  registerBackupRoutes(app, db, requireAuth);
+  registerBackupRoutes(app, db, requireAuth, {
+    backupDir: env.backupDir,
+    autoBackupHours: env.autoBackupHours,
+    autoBackupRetain: env.autoBackupRetain
+  });
 
   if (env.serveFrontend) {
     registerStaticFrontend(app, resolveFrontendDir(env));

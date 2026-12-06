@@ -403,3 +403,36 @@ export function returnEquipmentToOwner(
     return updated;
   });
 }
+
+export function deleteCatalogEquipment(
+  db: DatabaseSync,
+  id: number,
+  actor: AuthUser,
+  ipAddress: string
+): void {
+  const current = findEquipmentByIdOrUuid(db, id);
+  if (!current) {
+    throw new NotFoundError("Equipamento não encontrado.");
+  }
+
+  const openMovement = findOpenMovement(db, current.id);
+  if (openMovement) {
+    throw new ConflictError(
+      `O equipamento está fora na movimentação ${openMovement.document_code}. Registre a devolução antes de excluir.`
+    );
+  }
+
+  withTransaction(db, () => {
+    db.prepare("DELETE FROM catalog_equipments WHERE id = ?").run(current.id);
+    writeAuditLog(db, {
+      userId: actor.id,
+      userName: actor.full_name,
+      action: "DELETE",
+      entity: "catalog_equipment",
+      entityId: current.id,
+      summary: `Equipamento removido: ${current.name}`,
+      before: current,
+      ipAddress
+    });
+  });
+}

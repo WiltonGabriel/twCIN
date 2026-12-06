@@ -3,7 +3,12 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { writeAuditLog } from "../security/audit.js";
 import { verifyPassword } from "../security/password.js";
-import { createBackupBuffer, restoreBackupFromBase64 } from "../services/backup.service.js";
+import { requirePermission } from "../security/permissions.js";
+import {
+  createBackupBuffer,
+  getAutoBackupStatus,
+  restoreBackupFromBase64
+} from "../services/backup.service.js";
 import { BadRequestError, ConflictError } from "../services/errors.js";
 
 const backupSchema = z.object({
@@ -21,18 +26,43 @@ const restoreInitialSchema = z.object({
   backup_base64: restoreBase64Schema
 });
 
+export interface BackupRouteConfig {
+  backupDir?: string;
+  autoBackupHours?: number;
+  autoBackupRetain?: number;
+}
+
 /**
- * Exportação consistente (VACUUM INTO) e importação atômica de backups SQLite (.db).
- * Por conter todos os dados e hashes de senha, requer perfil admin e confirmação de senha.
+ * Exportação consistente (VACUUM INTO), consulta de backups automáticos e importação atômica SQLite (.db).
  */
 export function registerBackupRoutes(
   app: FastifyInstance,
   db: DatabaseSync,
-  requireAuth: (req: any, reply: any) => Promise<void>
+  requireAuth: (req: any, reply: any) => Promise<void>,
+  config?: BackupRouteConfig
 ): void {
+  const requireBackupPermission = requirePermission("backup");
+
+  app.get(
+    "/api/backup/status",
+    { preHandler: [requireAuth, requireBackupPermission] },
+    async () => {
+      return {
+        status: getAutoBackupStatus(
+          config?.backupDir,
+          config?.autoBackupHours ?? 0,
+          config?.autoBackupRetain ?? 14
+        )
+      };
+    }
+  );
+
   app.post(
     "/api/backup",
-    { preHandler: [requireAuth], config: { rateLimit: { max: 5, timeWindow: "1 minute" } } },
+    {
+      preHandler: [requireAuth, requireBackupPermission],
+      config: { rateLimit: { max: 5, timeWindow: "1 minute" } }
+    },
     async (request, reply) => {
       const user = request.currentUser!;
       const { password } = backupSchema.parse(request.body);
@@ -64,7 +94,7 @@ export function registerBackupRoutes(
   app.post(
     "/api/backup/restore",
     {
-      preHandler: [requireAuth],
+      preHandler: [requireAuth, requireBackupPermission],
       bodyLimit: 50 * 1024 * 1024,
       config: { rateLimit: { max: 3, timeWindow: "1 minute" } }
     },

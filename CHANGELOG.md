@@ -1,30 +1,51 @@
 # Changelog
 
-Todas as mudanças notáveis do **twCIN** são documentadas neste arquivo, seguindo [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+Todas as mudanças notáveis do **twCIN** são documentadas neste arquivo, seguindo [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico (`MAJOR.MINOR.PATCH`)](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+> ⚠️ **Fase Beta:** enquanto o sistema passa por validação em produção assistida, todos os releases no GitHub (`v1.0.0`, `v1.1.0` e `v2.0.0`) são classificados como **Pré-release (Beta)**.
+
+## [2.0.0] - 2026-12-06 (Pré-release Beta)
 
 ### Adicionado
-- **Reformulação operacional v2 centrada em movimentações:**
-  - Modelo unificado para registrar **Entrada no TI**, **Saída do TI** (empréstimo ou instalação fixa) e **Transferência entre departamentos/locais** sem exigir cadastro patrimonial prévio no catálogo.
-  - **Motivo em destaque** em todos os formulários, listagens, gaveta de detalhes e comprovantes PDF, com presets e autocomplete inteligente (`GET /api/catalogs/suggestions`).
-  - **Ciclo de vida e linha do tempo (`movement_events`):** evolução de atendimentos em etapas (`recebido` → `em_analise` → `em_manutencao` → `aguardando` → `pronto`) e encerramento (`devolvido`, `encaminhado`, `concluido`, `cancelado`) dentro do mesmo registro, com criação opcional de movimentação vinculada (`parent_movement_id`) e histórico de movimentações relacionadas.
-  - **Agendamentos e distinção previsto vs. efetivo:** rotas `POST /api/movements/:id/confirm`, `POST /api/movements/:id/complete` e `POST /api/movements/:id/events`, além de confirmação com registro de data efetiva distinta da prevista.
-- **Calendário operacional (`Calendário`):**
-  - Visões **Mensal** e **Semana/Agenda** com diferenciação visual entre eventos realizados, agendados/previstos e atrasados, clique no dia para agendar e abertura direta da gaveta de detalhes.
-- **Nova interface e experiência do usuário:**
-  - Navegação enxuta em 5 áreas (**Painel**, **Movimentações**, **Calendário**, **Acervo & Setores**, **Configurações**) com gaveta lateral nativa (`<dialog class="tw-drawer">`), modo claro/escuro/sistema acessível e tabelas responsivas com `@container`.
-- **Arquitetura modular (SRP) e documentação:**
-  - Separação de migrações (`backend/src/db/migrations/`), schemas (`backend/src/schemas/`), serviços (`services/catalogs/`, `services/movements/`), engine reativo (`frontend/src/hooks/sync/`), componentes por domínio em `frontend/src/components/` e estilos em `frontend/src/styles/`.
-  - Criação de [`.agents.md`](.agents.md) e [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), reorganização de [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) com fluxo saudável de Git e limpeza da raiz.
+- **Reformulação operacional centrada em movimentações:**
+  - Modelo unificado para registrar **Entrada no TI**, **Saída do TI** e **Transferência entre departamentos/locais** sem exigir cadastro patrimonial prévio no catálogo.
+  - **Motivo em destaque** em formulários, listagens, gaveta de detalhes e comprovantes PDF, com sugestões rápidas (`GET /api/catalogs/suggestions`).
+  - **Ciclo de vida e linha do tempo (`movement_events`):** evolução em etapas (`recebido` → `em_analise` → `em_manutencao` → `aguardando` → `pronto`) e encerramento (`devolvido`, `encaminhado`, `concluido`, `cancelado`) dentro do mesmo registro, com criação opcional de movimentação vinculada (`parent_movement_id`).
+  - **Agendamentos e distinção previsto vs. efetivo:** rotas `POST /api/movements/:id/confirm`, `POST /api/movements/:id/complete` e `POST /api/movements/:id/events`.
+- **Calendário operacional (`Calendário`) e Agenda PDF:**
+  - Visões **Mensal** e **Semana/Agenda** diferenciando registros realizados, agendados/previstos e atrasos, criação rápida na data selecionada e geração de **PDF da Agenda do período**.
+- **Controle de acesso por área (`Acesso:`) e primeiro acesso estilo Active Directory:**
+  - Setup inicial simplificado criando exclusivamente o usuário padrão **`@admin`** (apenas senha + confirmação, sem nome completo), com recuperação de emergência via variável `ADMIN_RESET_PASSWORD`.
+  - Página dedicada **Equipe** para criar, editar e excluir integrantes com checkboxes **`Acesso:`** granulares (`painel`, `movimentacoes`, `calendario`, `inventario`, `cadastros`, `equipe`, `auditoria`, `instituicao`, `backup`) e presets rápidos (**Operação padrão** / **Acesso total**).
+  - Migração v6 automática (`permissoes-acesso-usuario`) aplicando `Acesso:` nas contas existentes e garantindo acesso total permanente e proteção contra desativação/exclusão para `@admin`.
+- **Nova navegação modular em 8 áreas com barra lateral retrátil:**
+  - Menu lateral esquerdo recolhível (`236px ↔ 72px`) com **Painel**, **Movimentações**, **Calendário**, **Inventário**, **Cadastros**, **Equipe**, **Auditoria** e **Configurações** filtrado dinamicamente pelas permissões do usuário.
+  - Navegação móvel inferior com menu **Mais** para páginas adicionais.
+- **CRUD completo (`CREATE`, `READ`, `UPDATE`, `DELETE`) com confirmação segura (`ConfirmDialog`):**
+  - Novos endpoints e botões na interface para excluir definitivamente (com verificação de integridade e log `DELETE` em `audit_logs`):
+    - **Cadastros:** Setores (`DELETE /api/catalogs/sectors/:id`), Categorias (`DELETE /api/catalogs/categories/:id`) e Locais (`DELETE /api/catalogs/locations/:id`).
+    - **Inventário:** Equipamentos (`DELETE /api/catalogs/equipments/:id`, bloqueado com `409` enquanto houver movimentação `em_uso`, acessível na tabela e no modal de detalhes).
+    - **Movimentações:** Movimentações (`DELETE /api/movements/:id`, na tabela com editar/excluir rápido e na gaveta de detalhes, restaurando automaticamente a situação do equipamento vinculado para `disponivel`).
+    - **Equipe:** Integrantes secundários (`DELETE /api/users/:id`, mantendo `@admin`, o próprio usuário logado e o último usuário ativo protegidos).
+- **Configurações reorganizadas em 6 abas e relatórios PDF ampliados:**
+  - Abas **Conta**, **Aparência** (tema seguindo o **Sistema** por padrão, cores de destaque e densidade compacta), **Instituição** (endereço `org_address`, termos editáveis `loan_term_text` e `entry_term_text`, dias de alerta `due_alert_days` e pré-visualização ao vivo do cabeçalho), **Sincronização**, **Backup** (telemetria via `GET /api/backup/status` e CSV por intervalo de datas) e **Sobre** (instalação PWA e guia de recuperação `@admin`).
+  - **Comprovante de Movimentação em PDF** ampliado com endereço institucional, termo configurável por tipo e tabela cronológica da linha do tempo (`movement_events`).
+  - Novo **Relatório de Auditoria em PDF** (`AuditReportDocument`) com resumo dos filtros aplicados.
+- **Arquitetura modular (SRP) e governança:**
+  - Separação rigorosa de responsabilidades em migrações (`v1`–`v6`), `security/permissions.ts`, `schemas/`, `services/catalogs/`, `services/movements/`, `hooks/sync/`, `components/` por domínio e estilos em `frontend/src/styles/`.
+  - Documentação completa em [`.agents.md`](.agents.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/API.md`](docs/API.md), [`docs/DEPLOY.md`](docs/DEPLOY.md) e [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) (incluindo fluxo Git e política **SemVer `MAJOR.MINOR.PATCH`**).
 
 ### Alterado
-- **Acesso igualitário para a equipe de TI:** removidas restrições artificiais entre perfis `admin` e `tecnico` nas rotas de equipe, configurações e backup (mantendo proteção contra auto-desativação, último usuário ativo e confirmação por senha para backup/restauração).
-- **Migração v4 automática (`movimentacoes-operacionais-v2`):** bancos v3 existentes têm empréstimos, instalações fixas e custódias de terceiros migrados automaticamente com 100% de preservação de dados e geração de eventos iniciais.
-- **Banco offline (Dexie v3) e sincronização:** adição da tabela local `movementEvents` e das operações `movement.confirm`, `movement.complete` e `movement.add_event` no lote `/api/sync`.
+- **Renomeação de “Acervo” para “Inventário”:** menu, cabeçalho e documentos operacionais passam a usar **Inventário**, mantendo o foco genérico no setor de TI.
+- **Banco offline (Dexie v4) e sincronização:** adição da tabela local `movementEvents`, filtragem de snapshot por permissão em `GET /api/sync/snapshot` e validação por operação em `POST /api/sync`.
+- **Workflow de Release:** configurado para publicar versões Beta marcadas como **Pré-release** no GitHub (`prerelease: true`).
+
+### Segurança e Acessibilidade
+- **Rate limit antes do CSRF (`CodeQL`):** `@fastify/rate-limit` registrado antes da camada `preHandler` de CSRF em `backend/src/app.ts` / `backend/src/security/csrf.ts`.
+- **Auditoria WCAG 2.1 AA (`axe-core`):** contraste ajustado nos tokens de tema claro (`tokens.css`) e células fora do mês no calendário (`CalendarMonthGrid.tsx`), correção de `aria-controls` condicional (`EquipmentPicker.tsx`), remoção de mismatch em `aria-label` da barra lateral (`AppShell.tsx`) e rótulos `aria-label` explícitos nos botões de ação de tabelas.
 
 ### Removido
-- Páginas legadas isoladas (`InicioPage`, `EquipamentosPage`, `SetoresPage`, `GraficosPage`) e personalização arbitrária de papel de parede/paletas (`AppearancePanel`), consolidadas no novo fluxo operacional e design system único.
+- Páginas legadas isoladas (`InicioPage`, `EquipamentosPage`, `SetoresPage`, `GraficosPage`), aba separada `AppInstallSettingsTab` (consolidada em **Configurações → Sobre**) e personalizações visuais arbitrárias fora do design system.
 
 ---
 

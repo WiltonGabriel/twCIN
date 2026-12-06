@@ -11,7 +11,7 @@
   --border-dark: #1f2d45;
   --text-light: #0f172a;
   --text-dark: #f1f5f9;
-  --text-muted-light: #64748b;
+  --text-muted-light: #475569;
   --text-muted-dark: #94a3b8;
 
   --brand-light: #0f3b7a;
@@ -23,19 +23,19 @@
   --brand-soft-light: rgba(15, 59, 122, 0.09);
   --brand-soft-dark: rgba(96, 165, 250, 0.15);
 
-  --cin-red-light: #c81018;
+  --cin-red-light: #b01018;
   --cin-red-dark: #f87171;
-  --cin-red-soft-light: rgba(200, 16, 24, 0.1);
+  --cin-red-soft-light: rgba(176, 16, 24, 0.1);
   --cin-red-soft-dark: rgba(248, 113, 113, 0.15);
 
-  --ok-light: #15803d;
+  --ok-light: #166534;
   --ok-dark: #4ade80;
-  --ok-soft-light: rgba(21, 128, 61, 0.1);
+  --ok-soft-light: rgba(22, 101, 52, 0.1);
   --ok-soft-dark: rgba(74, 222, 128, 0.14);
 
-  --warn-light: #b45309;
+  --warn-light: #92400e;
   --warn-dark: #fbbf24;
-  --warn-soft-light: rgba(180, 83, 9, 0.11);
+  --warn-soft-light: rgba(146, 64, 14, 0.11);
   --warn-soft-dark: rgba(251, 191, 36, 0.14);
 
   --bg: var(--bg-light);
@@ -100,6 +100,39 @@
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light;
+}
+
+:root[data-accent="slate"] {
+  --brand-light: #334155;
+  --brand-dark: #cbd5e1;
+  --brand-hover-light: #1e293b;
+  --brand-hover-dark: #e2e8f0;
+  --brand-fg-light: #ffffff;
+  --brand-fg-dark: #0f172a;
+  --brand-soft-light: rgba(51, 65, 85, 0.11);
+  --brand-soft-dark: rgba(203, 213, 225, 0.15);
+}
+
+:root[data-accent="green"] {
+  --brand-light: #166534;
+  --brand-dark: #4ade80;
+  --brand-hover-light: #14532d;
+  --brand-hover-dark: #86efac;
+  --brand-fg-light: #ffffff;
+  --brand-fg-dark: #052e16;
+  --brand-soft-light: rgba(22, 101, 52, 0.1);
+  --brand-soft-dark: rgba(74, 222, 128, 0.14);
+}
+
+:root[data-accent="red"] {
+  --brand-light: #b91c1c;
+  --brand-dark: #f87171;
+  --brand-hover-light: #991b1b;
+  --brand-hover-dark: #fca5a5;
+  --brand-fg-light: #ffffff;
+  --brand-fg-dark: #450a0a;
+  --brand-soft-light: rgba(185, 28, 28, 0.1);
+  --brand-soft-dark: rgba(248, 113, 113, 0.15);
 }
 
 html {

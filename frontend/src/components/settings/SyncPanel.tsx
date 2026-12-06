@@ -38,7 +38,16 @@ interface SyncPanelProps {
   syncing: boolean;
   pendingCount: number;
   failedOps: FailedOpEntry[];
+  lastSyncedAt: string | null;
+  cacheCounts: {
+    movements: number;
+    equipments: number;
+    sectors: number;
+    categories: number;
+    locations: number;
+  };
   onSyncNow: () => void;
+  onResetCache: () => Promise<void>;
   onRetry: (id: number, overwrite: boolean) => Promise<void>;
   onDiscard: (id: number) => Promise<void>;
 }
@@ -48,11 +57,16 @@ export function SyncPanel({
   syncing,
   pendingCount,
   failedOps,
+  lastSyncedAt,
+  cacheCounts,
   onSyncNow,
+  onResetCache,
   onRetry,
   onDiscard
 }: SyncPanelProps) {
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
 
   const run = async (id: number, action: () => Promise<void>) => {
     setBusyId(id);
@@ -63,9 +77,24 @@ export function SyncPanel({
     }
   };
 
+  const handleResetCache = async () => {
+    if (pendingCount > 0) return;
+    if (!window.confirm("Limpar o cache local deste navegador e baixar os dados do servidor novamente?")) return;
+    setResetting(true);
+    setResetMsg(null);
+    try {
+      await onResetCache();
+      setResetMsg("Cache local atualizado a partir do servidor.");
+    } catch (err) {
+      setResetMsg(err instanceof Error ? err.message : "Não foi possível atualizar o cache local.");
+    } finally {
+      setResetting(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="tw-stat">
           <span className="tw-stat-label">Conexão</span>
           <strong style={{ color: online ? "var(--ok)" : "var(--cin-red)" }}>{online ? "Online" : "Offline"}</strong>
@@ -78,14 +107,55 @@ export function SyncPanel({
           <span className="tw-stat-label">Com problema</span>
           <strong style={{ color: failedOps.length > 0 ? "var(--warn)" : undefined }}>{failedOps.length}</strong>
         </div>
+        <div className="tw-stat">
+          <span className="tw-stat-label">Última sincronização</span>
+          <span className="text-xs font-semibold pt-1">
+            {lastSyncedAt ? formatDate(lastSyncedAt) : "Ainda não realizada"}
+          </span>
+        </div>
       </div>
 
-      <button type="button" className="tw-btn" onClick={onSyncNow} disabled={!online || syncing}>
-        <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} aria-hidden="true" />
-        {syncing ? "Sincronizando..." : "Sincronizar agora"}
-      </button>
+      <div
+        className="p-3.5 rounded-xl border text-xs flex flex-wrap gap-x-5 gap-y-1.5"
+        style={{ backgroundColor: "var(--bg)", borderColor: "var(--border)", color: "var(--text-muted)" }}
+      >
+        <span><strong style={{ color: "var(--text)" }}>{cacheCounts.movements}</strong> movimentações em cache</span>
+        <span><strong style={{ color: "var(--text)" }}>{cacheCounts.equipments}</strong> equipamentos</span>
+        <span><strong style={{ color: "var(--text)" }}>{cacheCounts.sectors}</strong> setores</span>
+        <span><strong style={{ color: "var(--text)" }}>{cacheCounts.categories}</strong> categorias</span>
+        <span><strong style={{ color: "var(--text)" }}>{cacheCounts.locations}</strong> locais</span>
+      </div>
 
-      <section className="space-y-3" aria-labelledby="failed-ops-title">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="tw-btn tw-btn-primary" onClick={onSyncNow} disabled={!online || syncing}>
+          <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} aria-hidden="true" />
+          {syncing ? "Sincronizando..." : "Sincronizar agora"}
+        </button>
+
+        <button
+          type="button"
+          className="tw-btn"
+          onClick={() => void handleResetCache()}
+          disabled={!online || syncing || resetting || pendingCount > 0}
+          title={
+            pendingCount > 0
+              ? "Envie ou descarte as alterações pendentes antes de limpar o cache."
+              : "Apaga o cache local (IndexedDB) e baixa novamente do servidor"
+          }
+        >
+          <RotateCcw className="w-4 h-4" aria-hidden="true" />
+          {resetting ? "Recarregando..." : "Limpar cache local e recarregar"}
+        </button>
+      </div>
+
+      {pendingCount > 0 && (
+        <p className="text-xs" style={{ color: "var(--warn)" }}>
+          Existem {pendingCount} alteração(ões) aguardando envio; a limpeza de cache fica bloqueada para evitar perda de dados.
+        </p>
+      )}
+      {resetMsg && <p role="status" className="text-xs" style={{ color: "var(--text-muted)" }}>{resetMsg}</p>}
+
+      <section className="space-y-3 pt-2 border-t" style={{ borderColor: "var(--border)" }} aria-labelledby="failed-ops-title">
         <h3 id="failed-ops-title" className="text-sm font-semibold">
           Alterações que não puderam ser aplicadas
         </h3>

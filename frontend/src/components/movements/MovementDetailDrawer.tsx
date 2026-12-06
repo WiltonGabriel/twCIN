@@ -19,6 +19,7 @@ import {
   movementTypeStyle
 } from "../../types/labels";
 import { isoToLocalDate, isoToLocalTime, localDate, localTime, toIso } from "../../utils/dateInput";
+import { ConfirmDialog } from "../common/ConfirmDialog";
 import { MovementActionPanel, type MovementActionKind } from "./MovementActionPanel";
 import { MovementMetadataGrid } from "./MovementMetadataGrid";
 import { MovementTimeline } from "./MovementTimeline";
@@ -38,6 +39,7 @@ interface MovementDetailDrawerProps {
   onAddEvent: (m: MovementItem, input: AddMovementEventPayload) => Promise<void>;
   onPrint: (m: MovementItem) => void;
   onOpenAudit: (m: MovementItem) => void;
+  onDelete?: (m: MovementItem) => Promise<void>;
   onClose: () => void;
 }
 
@@ -56,6 +58,7 @@ export function MovementDetailDrawer({
   onAddEvent,
   onPrint,
   onOpenAudit,
+  onDelete,
   onClose
 }: MovementDetailDrawerProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -79,6 +82,8 @@ export function MovementDetailDrawer({
   const [quickNote, setQuickNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     const d = dialogRef.current;
@@ -320,6 +325,7 @@ export function MovementDetailDrawer({
               scheduled={scheduled}
               open={open}
               busy={busy}
+              online={online}
               suggestions={suggestions}
               actionPanel={actionPanel}
               outcomeChoice={outcomeChoice}
@@ -346,6 +352,14 @@ export function MovementDetailDrawer({
               onEdit={onEdit}
               onPrint={onPrint}
               onOpenAudit={onOpenAudit}
+              onRequestDelete={
+                onDelete
+                  ? () => {
+                      setDeleteError(null);
+                      setConfirmDeleteOpen(true);
+                    }
+                  : undefined
+              }
             />
 
             <MovementMetadataGrid movement={movement} scheduled={scheduled} closed={closed} />
@@ -362,6 +376,31 @@ export function MovementDetailDrawer({
             />
           </div>
         </>
+      )}
+      {movement && onDelete && (
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title={`Excluir ${movement.document_code}?`}
+          description={`A movimentação de "${movement.equipment_name}" e sua linha do tempo serão excluídas definitivamente. Se havia equipamento vinculado em atendimento ou empréstimo, ele voltará a ficar disponível.`}
+          confirmLabel="Excluir movimentação"
+          busy={busy}
+          error={deleteError}
+          onConfirm={async () => {
+            setBusy(true);
+            setDeleteError(null);
+            try {
+              await onDelete(movement);
+              setConfirmDeleteOpen(false);
+            } catch (err) {
+              setDeleteError(err instanceof Error ? err.message : "Erro ao excluir movimentação.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onCancel={() => {
+            if (!busy) setConfirmDeleteOpen(false);
+          }}
+        />
       )}
     </dialog>
   );

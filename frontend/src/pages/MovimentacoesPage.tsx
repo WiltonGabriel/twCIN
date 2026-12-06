@@ -1,5 +1,6 @@
 import { Plus, Printer, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { MovementsTable } from "../components/movimentacoes/MovementsTable";
 import type { CatalogEquipment, CatalogSector, MovementItem, MovementStatus, MovementType } from "../types";
 import {
@@ -13,8 +14,11 @@ interface MovimentacoesPageProps {
   items: MovementItem[];
   equipments: CatalogEquipment[];
   sectors: CatalogSector[];
+  online?: boolean;
   onNewMovement: (type?: MovementType) => void;
   onSelectMovement: (m: MovementItem) => void;
+  onEditMovement?: (m: MovementItem) => void;
+  onDeleteMovement?: (m: MovementItem) => Promise<void>;
   onQuickConfirm: (m: MovementItem) => Promise<void>;
   onQuickReturn: (m: MovementItem) => Promise<void>;
   onPrintSingle: (m: MovementItem) => void;
@@ -27,8 +31,11 @@ export function MovimentacoesPage({
   items,
   equipments,
   sectors,
+  online = true,
   onNewMovement,
   onSelectMovement,
+  onEditMovement,
+  onDeleteMovement,
   onQuickConfirm,
   onQuickReturn,
   onPrintSingle,
@@ -45,6 +52,9 @@ export function MovimentacoesPage({
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<MovementItem | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const sectorOptions = useMemo(
     () => collectSectorFilterOptions(sectors, equipments, items),
@@ -303,12 +313,51 @@ export function MovimentacoesPage({
           items={filtered}
           isScheduledTab={tab === "agendadas"}
           busyId={busyId}
+          online={online}
           onSelectMovement={onSelectMovement}
+          onEditMovement={onEditMovement}
+          onDeleteMovement={
+            onDeleteMovement
+              ? (m) => {
+                  setDeleteError(null);
+                  setConfirmDelete(m);
+                }
+              : undefined
+          }
           onQuickConfirm={(m) => void runQuick(m.client_uuid, () => onQuickConfirm(m))}
           onQuickReturn={(m) => void runQuick(m.client_uuid, () => onQuickReturn(m))}
           onPrintSingle={onPrintSingle}
         />
       </section>
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title={confirmDelete ? `Excluir ${confirmDelete.document_code}?` : ""}
+        description={
+          confirmDelete
+            ? `A movimentação de "${confirmDelete.equipment_name}" e toda a sua linha do tempo serão excluídas definitivamente.`
+            : ""
+        }
+        confirmLabel="Excluir movimentação"
+        busy={deleteBusy}
+        error={deleteError}
+        onConfirm={async () => {
+          if (!confirmDelete || !onDeleteMovement) return;
+          setDeleteBusy(true);
+          setDeleteError(null);
+          try {
+            await onDeleteMovement(confirmDelete);
+            setConfirmDelete(null);
+          } catch (err) {
+            setDeleteError(err instanceof Error ? err.message : "Erro ao excluir movimentação.");
+          } finally {
+            setDeleteBusy(false);
+          }
+        }}
+        onCancel={() => {
+          if (!deleteBusy) setConfirmDelete(null);
+        }}
+      />
     </div>
   );
 }

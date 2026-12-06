@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { CatalogEquipment, MovementItem } from "../../types";
 import { formatDateTime, movementStatusLabel, movementStatusStyle } from "../../types/labels";
@@ -6,6 +6,10 @@ import { formatDateTime, movementStatusLabel, movementStatusStyle } from "../../
 interface EquipmentDetailModalProps {
   equipment: CatalogEquipment | null;
   movements: MovementItem[];
+  online?: boolean;
+  isOut?: boolean;
+  onEdit?: (eq: CatalogEquipment) => void;
+  onDelete?: (eq: CatalogEquipment) => void;
   onSelectMovement: (m: MovementItem) => void;
   onClose: () => void;
 }
@@ -13,6 +17,10 @@ interface EquipmentDetailModalProps {
 export function EquipmentDetailModal({
   equipment,
   movements,
+  online = true,
+  isOut = false,
+  onEdit,
+  onDelete,
   onSelectMovement,
   onClose
 }: EquipmentDetailModalProps) {
@@ -45,9 +53,36 @@ export function EquipmentDetailModal({
               <h2 id="det-eq-title" className="text-base font-semibold">{equipment.name}</h2>
               <p className="text-xs font-mono" style={{ color: "var(--text-muted)" }}>{equipment.patrimony || "Sem patrimônio"}</p>
             </div>
-            <button type="button" aria-label="Fechar" className="tw-btn tw-btn-sm" onClick={onClose}>
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onEdit && (
+                <button
+                  type="button"
+                  className="tw-btn tw-btn-sm"
+                  onClick={() => {
+                    onClose();
+                    onEdit(equipment);
+                  }}
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> Editar
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  type="button"
+                  className="tw-btn tw-btn-sm tw-btn-danger"
+                  disabled={!online || equipment.id <= 0 || isOut}
+                  onClick={() => {
+                    onClose();
+                    onDelete(equipment);
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Excluir
+                </button>
+              )}
+              <button type="button" aria-label="Fechar" className="tw-btn tw-btn-sm" onClick={onClose}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <div className="space-y-2">
             <h3 className="text-xs font-semibold uppercase" style={{ color: "var(--text-muted)" }}>

@@ -1,8 +1,14 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, type FormEvent } from "react";
-import type { CatalogSector, EquipmentCondition, EquipmentOwnership, SuggestionsPayload } from "../../types";
+import type {
+  CatalogCategory,
+  CatalogSector,
+  EquipmentCondition,
+  EquipmentOwnership,
+  SuggestionsPayload
+} from "../../types";
 import { CONDITION_LABELS, MANUAL_CONDITIONS, OWNERSHIP_LABELS } from "../../types/labels";
-import { findCatalogSector, SectorSelector } from "../common/SectorSelector";
+import { CategorySelector, findCatalogCategory, findCatalogSector, SectorSelector } from "../common/SectorSelector";
 import type { EquipmentFormState } from "./types";
 
 interface EquipmentFormModalProps {
@@ -13,12 +19,14 @@ interface EquipmentFormModalProps {
   active?: boolean;
   disableStatusOrActive?: boolean;
   sectors: CatalogSector[];
+  categories?: CatalogCategory[];
   suggestions: SuggestionsPayload;
   saving: boolean;
   error: string | null;
   onChangeFields: (fields: EquipmentFormState) => void;
   onChangeActive?: (active: boolean) => void;
   onCreateSector: (payload: { name: string; is_default?: boolean }) => Promise<CatalogSector>;
+  onCreateCategory?: (payload: { name: string; is_default?: boolean }) => Promise<CatalogCategory>;
   onSubmit: (e: FormEvent) => void;
   onClose: () => void;
 }
@@ -31,12 +39,14 @@ export function EquipmentFormModal({
   active = true,
   disableStatusOrActive = false,
   sectors,
+  categories = [],
   suggestions,
   saving,
   error,
   onChangeFields,
   onChangeActive,
   onCreateSector,
+  onCreateCategory,
   onSubmit,
   onClose
 }: EquipmentFormModalProps) {
@@ -91,11 +101,31 @@ export function EquipmentFormModal({
               />
             </div>
             <div>
-              <label className="tw-label">Categoria</label>
-              <input
+              <label htmlFor={`${titleId}-category`} className="tw-label">Categoria</label>
+              <CategorySelector
+                id={`${titleId}-category`}
                 value={fields.category}
-                onChange={(e) => onChangeFields({ ...fields, category: e.target.value })}
-                className="tw-input"
+                onChange={(name) => {
+                  const matched = findCatalogCategory(categories, name);
+                  onChangeFields({
+                    ...fields,
+                    category: name,
+                    category_id: matched && matched.id > 0 ? matched.id : null
+                  });
+                }}
+                categories={categories}
+                suggestedNames={suggestions.categories.map((c) => c.name)}
+                onCreateCategory={
+                  onCreateCategory ??
+                  (async (payload) => ({
+                    id: -Date.now(),
+                    name: payload.name,
+                    is_default: 0,
+                    active: 1,
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString()
+                  }))
+                }
               />
             </div>
             <div>

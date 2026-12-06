@@ -218,6 +218,14 @@
     vertical-align: middle;
   }
 
+  :root[data-density="compact"] .tw-table th {
+    padding: 0.4rem 0.6rem;
+  }
+
+  :root[data-density="compact"] .tw-table td {
+    padding: 0.42rem 0.6rem;
+  }
+
   .tw-table tbody tr {
     transition: background-color 0.1s ease;
   }

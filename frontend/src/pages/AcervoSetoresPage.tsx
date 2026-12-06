@@ -5,8 +5,10 @@ import { EquipmentDetailModal } from "../components/acervo/EquipmentDetailModal"
 import { EquipmentFormModal } from "../components/acervo/EquipmentFormModal";
 import { SectorDossierTab } from "../components/acervo/SectorDossierTab";
 import { emptyEqForm, formFromEq, type EquipmentFormState } from "../components/acervo/types";
+import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { apiRequest } from "../services/api";
 import type {
+  CatalogCategory,
   CatalogEquipment,
   CatalogSector,
   EquipmentCondition,
@@ -19,9 +21,11 @@ import { collectSectorFilterOptions } from "../utils/sectorFilters";
 
 interface AcervoSetoresPageProps {
   sectors: CatalogSector[];
+  categories?: CatalogCategory[];
   equipments: CatalogEquipment[];
   movements: MovementItem[];
   suggestions: SuggestionsPayload;
+  online?: boolean;
   onSelectMovement: (m: MovementItem) => void;
   onMoveEquipment: (eq: CatalogEquipment) => void;
   onCreateEquipment: (payload: {
@@ -54,7 +58,9 @@ interface AcervoSetoresPageProps {
       active: boolean;
     }>
   ) => Promise<void>;
+  onDeleteEquipment?: (eq: CatalogEquipment) => Promise<void>;
   onCreateSector: (payload: { name: string; is_default?: boolean }) => Promise<CatalogSector>;
+  onCreateCategory?: (payload: { name: string; is_default?: boolean }) => Promise<CatalogCategory>;
   onOpenEquipmentAudit: (eq: CatalogEquipment) => void;
   onPrintMovement: (m: MovementItem) => void;
   onPrintEquipmentsReport: (items: CatalogEquipment[], title?: string) => void;
@@ -67,14 +73,18 @@ interface AcervoSetoresPageProps {
 
 export function AcervoSetoresPage({
   sectors,
+  categories = [],
   equipments,
   movements,
   suggestions,
+  online = true,
   onSelectMovement,
   onMoveEquipment,
   onCreateEquipment,
   onUpdateEquipment,
+  onDeleteEquipment,
   onCreateSector,
+  onCreateCategory,
   onOpenEquipmentAudit,
   onPrintMovement,
   onPrintEquipmentsReport,
@@ -83,10 +93,12 @@ export function AcervoSetoresPage({
   const [subTab, setSubTab] = useState<"setores" | "catalogo">("setores");
   const [creatingEq, setCreatingEq] = useState<EquipmentFormState | null>(null);
   const [editingEq, setEditingEq] = useState<{ item: CatalogEquipment; fields: EquipmentFormState; active: boolean } | null>(null);
+  const [confirmDeleteEq, setConfirmDeleteEq] = useState<CatalogEquipment | null>(null);
   const [detailEq, setDetailEq] = useState<CatalogEquipment | null>(null);
   const [detailMovements, setDetailMovements] = useState<MovementItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const sectorOptions = useMemo(
     () => collectSectorFilterOptions(sectors, equipments, movements),
@@ -175,7 +187,7 @@ export function AcervoSetoresPage({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Acervo & Setores</h1>
+          <h1 className="text-xl font-bold tracking-tight">Inventário</h1>
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
             Dossiê operacional por departamento e catálogo opcional de equipamentos recorrentes
           </p>
@@ -183,7 +195,7 @@ export function AcervoSetoresPage({
 
         <div
           role="tablist"
-          aria-label="Visões de acervo e setores"
+          aria-label="Visões de inventário e setores"
           className="flex gap-1 p-1 rounded-lg border"
           style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
         >
@@ -225,6 +237,7 @@ export function AcervoSetoresPage({
           equipments={equipments}
           openOutboundByEquip={openOutboundByEquip}
           sectorOptions={sectorOptions}
+          online={online}
           onPrintEquipmentsReport={onPrintEquipmentsReport}
           onOpenNew={() => {
             setError(null);
@@ -236,6 +249,10 @@ export function AcervoSetoresPage({
             setError(null);
             setEditingEq({ item: eq, active: eq.active === 1, fields: formFromEq(eq) });
           }}
+          onDeleteEquipment={(eq) => {
+            setDeleteError(null);
+            setConfirmDeleteEq(eq);
+          }}
           onOpenEquipmentAudit={onOpenEquipmentAudit}
         />
       )}
@@ -246,11 +263,13 @@ export function AcervoSetoresPage({
         title="Novo equipamento no catálogo"
         fields={creatingEq}
         sectors={sectors}
+        categories={categories}
         suggestions={suggestions}
         saving={saving}
         error={error}
         onChangeFields={setCreatingEq}
         onCreateSector={onCreateSector}
+        onCreateCategory={onCreateCategory}
         onSubmit={submitCreateEq}
         onClose={() => setCreatingEq(null)}
       />
@@ -263,12 +282,14 @@ export function AcervoSetoresPage({
         active={editingEq?.active ?? true}
         disableStatusOrActive={editingEq ? openOutboundByEquip.has(editingEq.item.id) : false}
         sectors={sectors}
+        categories={categories}
         suggestions={suggestions}
         saving={saving}
         error={error}
         onChangeFields={(fields) => setEditingEq((prev) => (prev ? { ...prev, fields } : null))}
         onChangeActive={(active) => setEditingEq((prev) => (prev ? { ...prev, active } : null))}
         onCreateSector={onCreateSector}
+        onCreateCategory={onCreateCategory}
         onSubmit={submitEditEq}
         onClose={() => setEditingEq(null)}
       />
@@ -276,8 +297,43 @@ export function AcervoSetoresPage({
       <EquipmentDetailModal
         equipment={detailEq}
         movements={detailMovements}
+        online={online}
+        isOut={detailEq ? openOutboundByEquip.has(detailEq.id) : false}
+        onEdit={(eq) => {
+          setError(null);
+          setEditingEq({ item: eq, active: eq.active === 1, fields: formFromEq(eq) });
+        }}
+        onDelete={(eq) => {
+          setDeleteError(null);
+          setConfirmDeleteEq(eq);
+        }}
         onSelectMovement={onSelectMovement}
         onClose={() => setDetailEq(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteEq)}
+        title={confirmDeleteEq ? `Excluir equipamento "${confirmDeleteEq.name}"?` : ""}
+        description="O equipamento será removido do catálogo. As movimentações já registradas no histórico serão mantidas sem perder o nome do item."
+        confirmLabel="Excluir definitivamente"
+        busy={saving}
+        error={deleteError}
+        onConfirm={async () => {
+          if (!confirmDeleteEq || !onDeleteEquipment) return;
+          setSaving(true);
+          setDeleteError(null);
+          try {
+            await onDeleteEquipment(confirmDeleteEq);
+            setConfirmDeleteEq(null);
+          } catch (err) {
+            setDeleteError(err instanceof Error ? err.message : "Erro ao excluir equipamento.");
+          } finally {
+            setSaving(false);
+          }
+        }}
+        onCancel={() => {
+          if (!saving) setConfirmDeleteEq(null);
+        }}
       />
     </div>
   );

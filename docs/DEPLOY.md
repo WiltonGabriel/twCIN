@@ -4,7 +4,7 @@ O **twCIN** foi projetado para rodar em **um único processo**, sem banco extern
 
 ## Onde baixar cada versão
 
-Na aba **[Releases](https://github.com/WiltonGabriel/twCIN/releases)** do GitHub você encontra os artefatos prontos de cada versão junto com `SHA256SUMS.txt`:
+Na aba **[Releases (Pré-releases Beta)](https://github.com/WiltonGabriel/twCIN/releases)** do GitHub você encontra os artefatos prontos de cada versão junto com `SHA256SUMS.txt`:
 
 - **Docker (`Linux`):** arquivo `docker-compose.yml` + imagem multi-arch em `ghcr.io/wiltongabriel/twcin` (`linux/amd64` e `linux/arm64`).
 - **Linux sem Docker:** `twcin-vX.Y.Z-linux-x64.tar.gz` (com runtime Node.js incluído + scripts de serviço `systemd`).
@@ -41,7 +41,7 @@ docker compose pull
 docker compose up -d
 ```
 
-As migrações do SQLite (incluindo a evolução v3 → v4) rodam automaticamente na inicialização de forma idempotente e preservam 100% dos registros existentes.
+As migrações do SQLite (v1 → v6, incluindo a evolução v1.1.0 → v2.0.0 com permissões por área e linha do tempo de movimentações) rodam automaticamente na inicialização de forma idempotente e preservam 100% dos registros existentes. A tela **Configurações → Backup** exibe também a telemetria dos backups automáticos via `GET /api/backup/status`.
 
 ### Habilitando HTTPS interno para instalar PWA em celulares
 

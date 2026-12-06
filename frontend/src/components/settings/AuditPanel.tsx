@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, Printer, Search } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "../../services/api";
 import type { AuditLogItem, TiUser } from "../../types";
@@ -20,6 +20,7 @@ const ENTITY_LABELS: Record<string, string> = {
 const ACTION_LABELS: Record<string, string> = {
   CREATE: "Criação",
   UPDATE: "Edição",
+  DELETE: "Exclusão",
   STATUS_CHANGE: "Mudança de situação",
   CONFIRM: "Confirmação de agendamento",
   COMPLETE: "Conclusão",
@@ -47,8 +48,29 @@ interface Filters {
 
 const EMPTY: Filters = { q: "", entity: "", action: "", user_id: "", from: "", to: "" };
 
-/** Trilha de auditoria completa, com filtros e paginação (antes só os últimos 250 por tela). */
-export function AuditPanel({ users, online }: { users: TiUser[]; online: boolean }) {
+function summarizeAuditFilters(f: Filters, users: TiUser[]): string {
+  const parts: string[] = [];
+  if (f.entity) parts.push(`Tipo: ${ENTITY_LABELS[f.entity] ?? f.entity}`);
+  if (f.action) parts.push(`Ação: ${ACTION_LABELS[f.action] ?? f.action}`);
+  if (f.user_id) {
+    const u = users.find((item) => String(item.id) === f.user_id);
+    if (u) parts.push(`Pessoa: ${u.full_name}`);
+  }
+  if (f.from || f.to) parts.push(`Período: ${f.from || "..."} até ${f.to || "..."}`);
+  if (f.q.trim()) parts.push(`Busca: "${f.q.trim()}"`);
+  return parts.length > 0 ? parts.join(" · ") : "Todos os registros exibidos";
+}
+
+/** Trilha de auditoria completa, com filtros, paginação e exportação em PDF. */
+export function AuditPanel({
+  users,
+  online,
+  onPrintReport
+}: {
+  users: TiUser[];
+  online: boolean;
+  onPrintReport?: (items: AuditLogItem[], filterSummary: string) => void;
+}) {
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [applied, setApplied] = useState<Filters>(EMPTY);
   const [items, setItems] = useState<AuditLogItem[]>([]);
@@ -115,9 +137,19 @@ export function AuditPanel({ users, online }: { users: TiUser[]; online: boolean
           <label htmlFor="audit-to" className="tw-label">Até</label>
           <input id="audit-to" type="date" value={filters.to} onChange={(e) => set("to", e.target.value)} className="tw-input" />
         </div>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <button type="submit" disabled={!online} className="tw-btn tw-btn-primary">Filtrar</button>
           <button type="button" className="tw-btn" onClick={() => { setFilters(EMPTY); setApplied(EMPTY); }}>Limpar</button>
+          {onPrintReport && (
+            <button
+              type="button"
+              disabled={items.length === 0}
+              onClick={() => onPrintReport(items, summarizeAuditFilters(applied, users))}
+              className="tw-btn"
+            >
+              <Printer className="w-4 h-4" aria-hidden="true" /> Gerar PDF
+            </button>
+          )}
         </div>
       </form>
 

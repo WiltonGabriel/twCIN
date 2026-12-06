@@ -52,9 +52,8 @@ export function CalendarMonthGrid({
                   backgroundColor: isSelected
                     ? "var(--brand-soft)"
                     : !cell.inMonth
-                      ? "var(--bg)"
-                      : "var(--surface)",
-                  opacity: cell.inMonth ? 1 : 0.55
+                      ? "var(--surface-alt)"
+                      : "var(--surface)"
                 }}
               >
                 <div className="flex items-center justify-between">
@@ -63,7 +62,9 @@ export function CalendarMonthGrid({
                     style={
                       isToday
                         ? { backgroundColor: "var(--brand)", color: "var(--brand-fg)" }
-                        : undefined
+                        : !cell.inMonth
+                          ? { color: "var(--text-muted)" }
+                          : undefined
                     }
                   >
                     {cell.day}

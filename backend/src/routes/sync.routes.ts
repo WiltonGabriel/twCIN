@@ -8,14 +8,14 @@ export function registerSyncRoutes(
   db: DatabaseSync,
   requireAuth: (req: any, reply: any) => Promise<void>
 ): void {
-  app.get("/api/sync/snapshot", { preHandler: [requireAuth] }, async () => {
-    return buildSyncSnapshot(db);
+  app.get("/api/sync/snapshot", { preHandler: [requireAuth] }, async (request) => {
+    return buildSyncSnapshot(db, request.currentUser);
   });
 
   app.post("/api/sync", { preHandler: [requireAuth] }, async (request) => {
     const parsed = syncBatchSchema.parse(request.body);
     const results = processSyncBatch(db, parsed.operations, request.currentUser!, request.ip);
-    const snapshot = buildSyncSnapshot(db);
+    const snapshot = buildSyncSnapshot(db, request.currentUser);
     return { results, snapshot };
   });
 }

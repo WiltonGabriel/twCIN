@@ -1,3 +1,5 @@
+import type { UserPermissions } from "./permissions";
+
 export type UserRole = "admin" | "tecnico";
 
 export interface AuthUser {
@@ -5,6 +7,7 @@ export interface AuthUser {
   username: string;
   full_name: string;
   role?: UserRole;
+  permissions?: UserPermissions;
   must_change_password: boolean;
   last_login_at: string | null;
 }
@@ -14,6 +17,7 @@ export interface TiUser {
   full_name: string;
   username: string;
   role?: UserRole;
+  permissions?: UserPermissions;
   active: number;
   must_change_password: number;
   last_login_at: string | null;
@@ -187,11 +191,16 @@ export interface PublicSettings {
   org_name: string;
   org_subtitle?: string;
   org_document?: string;
+  org_address?: string;
   org_contact?: string;
+  loan_term_text?: string;
+  entry_term_text?: string;
   loan_term_footer?: string;
   logo_data_url: string;
   /** Prazo padrão de devolução dos empréstimos, em dias. 0 = sem prazo. */
   loan_default_days?: number;
+  /** Antecedência em dias para destaque de devoluções próximas. */
+  due_alert_days?: number;
   theme_preset?: string;
   brand_color?: string;
   accent_color?: string;
@@ -200,5 +209,23 @@ export interface PublicSettings {
   bg_overlay_opacity?: number;
 }
 
+export interface AutoBackupStatus {
+  enabled: boolean;
+  interval_hours: number;
+  retain_count: number;
+  total_files: number;
+  latest_file: string | null;
+  latest_at: string | null;
+  latest_size_bytes: number | null;
+}
+
 export type ThemePreference = "system" | "light" | "dark";
-export type PageKey = "inicio" | "movimentacoes" | "calendario" | "acervo" | "configuracoes";
+export type PageKey =
+  | "painel"
+  | "movimentacoes"
+  | "calendario"
+  | "inventario"
+  | "cadastros"
+  | "equipe"
+  | "auditoria"
+  | "configuracoes";

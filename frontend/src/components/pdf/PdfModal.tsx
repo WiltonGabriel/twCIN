@@ -1,12 +1,15 @@
 import { Printer, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { CatalogEquipment, MovementItem, PublicSettings } from "../../types";
+import type { AuditLogItem, CatalogEquipment, MovementEventItem, MovementItem, PublicSettings } from "../../types";
 import { MOVEMENT_TYPE_LABELS } from "../../types/labels";
+import type { CalendarEvent } from "../../utils/calendar";
+import { AuditReportDocument } from "./AuditReportDocument";
+import { CalendarAgendaDocument } from "./CalendarAgendaDocument";
 import { MovementReceiptDocument } from "./MovementReceiptDocument";
 import { EquipmentsReportTable, MovementsReportTable, SectorDossierTable } from "./PdfTables";
 
 export type PdfPayload =
-  | { kind: "movement"; item: MovementItem }
+  | { kind: "movement"; item: MovementItem; events?: MovementEventItem[] }
   | { kind: "movements_report"; title: string; items: MovementItem[]; issuedBy: string }
   | { kind: "equipments_report"; title: string; items: CatalogEquipment[]; issuedBy: string }
   | {
@@ -14,6 +17,18 @@ export type PdfPayload =
       sectorName: string;
       periodLabel: string;
       movements: MovementItem[];
+      issuedBy: string;
+    }
+  | {
+      kind: "calendar_agenda";
+      periodLabel: string;
+      events: CalendarEvent[];
+      issuedBy: string;
+    }
+  | {
+      kind: "audit_report";
+      filterSummary: string;
+      items: AuditLogItem[];
       issuedBy: string;
     };
 
@@ -47,6 +62,19 @@ export function PdfModal({ payload, settings, onClose }: PdfModalProps) {
   if (!payload) {
     return <dialog ref={dialogRef} className="hidden" />;
   }
+
+  const subtitleText =
+    payload.kind === "movement"
+      ? `Comprovante de ${MOVEMENT_TYPE_LABELS[payload.item.movement_type]}`
+      : payload.kind === "sector_dossier"
+        ? `Dossiê do Setor: ${payload.sectorName}${payload.periodLabel ? ` · ${payload.periodLabel}` : ""}`
+        : payload.kind === "calendar_agenda"
+          ? `Agenda Operacional · ${payload.periodLabel}`
+          : payload.kind === "audit_report"
+            ? "Relatório de Auditoria"
+            : payload.title;
+
+  const orgMeta = [settings.org_document, settings.org_address, settings.org_contact].filter(Boolean).join(" · ");
 
   return (
     <dialog
@@ -82,18 +110,8 @@ export function PdfModal({ payload, settings, onClose }: PdfModalProps) {
                 {settings.org_name.toUpperCase()} — {settings.app_name}
               </div>
               {settings.org_subtitle && <div className="text-xs text-slate-600">{settings.org_subtitle}</div>}
-              <div className="text-xs text-slate-600">
-                {payload.kind === "movement"
-                  ? `Comprovante de ${MOVEMENT_TYPE_LABELS[payload.item.movement_type]}`
-                  : payload.kind === "sector_dossier"
-                    ? `Dossiê do Setor: ${payload.sectorName}${payload.periodLabel ? ` · ${payload.periodLabel}` : ""}`
-                    : payload.title}
-              </div>
-              {(settings.org_document || settings.org_contact) && (
-                <div className="text-[11px] text-slate-500">
-                  {[settings.org_document, settings.org_contact].filter(Boolean).join(" · ")}
-                </div>
-              )}
+              <div className="text-xs text-slate-600 font-medium">{subtitleText}</div>
+              {orgMeta && <div className="text-[11px] text-slate-500">{orgMeta}</div>}
             </div>
           </div>
 
@@ -108,10 +126,18 @@ export function PdfModal({ payload, settings, onClose }: PdfModalProps) {
           )}
         </div>
 
-        {payload.kind === "movement" && <MovementReceiptDocument item={payload.item} settings={settings} />}
+        {payload.kind === "movement" && (
+          <MovementReceiptDocument item={payload.item} events={payload.events} settings={settings} />
+        )}
         {payload.kind === "movements_report" && <MovementsReportTable items={payload.items} />}
         {payload.kind === "equipments_report" && <EquipmentsReportTable items={payload.items} />}
         {payload.kind === "sector_dossier" && <SectorDossierTable movements={payload.movements} />}
+        {payload.kind === "calendar_agenda" && (
+          <CalendarAgendaDocument periodLabel={payload.periodLabel} events={payload.events} />
+        )}
+        {payload.kind === "audit_report" && (
+          <AuditReportDocument items={payload.items} filterSummary={payload.filterSummary} />
+        )}
       </div>
     </dialog>
   );

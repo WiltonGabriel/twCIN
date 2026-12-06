@@ -9,11 +9,13 @@ import {
   updateMovementSchema
 } from "../schemas/index.js";
 import { BadRequestError } from "../services/errors.js";
+import { requirePermission } from "../security/permissions.js";
 import {
   addMovementEvent,
   completeMovement,
   confirmMovement,
   createMovement,
+  deleteMovement,
   getMovementDetail,
   listMovements,
   returnMovement,
@@ -33,7 +35,10 @@ export function registerMovementRoutes(
   db: DatabaseSync,
   requireAuth: (req: any, reply: any) => Promise<void>
 ): void {
-  app.get("/api/movements", { preHandler: [requireAuth] }, async (request) => {
+  const requireReadMovements = requirePermission("movimentacoes", "painel", "calendario", "inventario", "backup");
+  const requireWriteMovements = requirePermission("movimentacoes", "painel", "calendario");
+
+  app.get("/api/movements", { preHandler: [requireAuth, requireReadMovements] }, async (request) => {
     const query = request.query as {
       status?: string;
       movement_type?: string;
@@ -67,47 +72,53 @@ export function registerMovementRoutes(
     return { items };
   });
 
-  app.get("/api/movements/:id", { preHandler: [requireAuth] }, async (request) => {
+  app.get("/api/movements/:id", { preHandler: [requireAuth, requireReadMovements] }, async (request) => {
     const id = parseIdParam((request.params as { id: string }).id);
     return getMovementDetail(db, id);
   });
 
-  app.post("/api/movements", { preHandler: [requireAuth] }, async (request, reply) => {
+  app.post("/api/movements", { preHandler: [requireAuth, requireWriteMovements] }, async (request, reply) => {
     const input = createMovementSchema.parse(request.body);
     const item = createMovement(db, input, request.currentUser!, request.ip);
     return reply.code(201).send({ item });
   });
 
-  app.patch("/api/movements/:id", { preHandler: [requireAuth] }, async (request) => {
+  app.patch("/api/movements/:id", { preHandler: [requireAuth, requireWriteMovements] }, async (request) => {
     const id = parseIdParam((request.params as { id: string }).id);
     const input = updateMovementSchema.parse(request.body);
     const item = updateMovement(db, { id }, input, request.currentUser!, request.ip);
     return { item };
   });
 
-  app.post("/api/movements/:id/events", { preHandler: [requireAuth] }, async (request) => {
+  app.post("/api/movements/:id/events", { preHandler: [requireAuth, requireWriteMovements] }, async (request) => {
     const id = parseIdParam((request.params as { id: string }).id);
     const input = addMovementEventSchema.parse(request.body ?? {});
     return addMovementEvent(db, { id }, input, request.currentUser!, request.ip);
   });
 
-  app.post("/api/movements/:id/confirm", { preHandler: [requireAuth] }, async (request) => {
+  app.post("/api/movements/:id/confirm", { preHandler: [requireAuth, requireWriteMovements] }, async (request) => {
     const id = parseIdParam((request.params as { id: string }).id);
     const input = confirmMovementSchema.parse(request.body ?? {});
     const item = confirmMovement(db, { id }, input, request.currentUser!, request.ip);
     return { item };
   });
 
-  app.post("/api/movements/:id/complete", { preHandler: [requireAuth] }, async (request) => {
+  app.post("/api/movements/:id/complete", { preHandler: [requireAuth, requireWriteMovements] }, async (request) => {
     const id = parseIdParam((request.params as { id: string }).id);
     const input = completeMovementSchema.parse(request.body ?? {});
     return completeMovement(db, { id }, input, request.currentUser!, request.ip);
   });
 
-  app.post("/api/movements/:id/return", { preHandler: [requireAuth] }, async (request) => {
+  app.post("/api/movements/:id/return", { preHandler: [requireAuth, requireWriteMovements] }, async (request) => {
     const id = parseIdParam((request.params as { id: string }).id);
     const input = returnMovementSchema.parse(request.body ?? {});
     const item = returnMovement(db, { id }, input, request.currentUser!, request.ip);
     return { item };
+  });
+
+  app.delete("/api/movements/:id", { preHandler: [requireAuth, requireWriteMovements] }, async (request) => {
+    const id = parseIdParam((request.params as { id: string }).id);
+    deleteMovement(db, id, request.currentUser!, request.ip);
+    return { deleted: true, id };
   });
 }

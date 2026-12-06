@@ -103,3 +103,31 @@ export function updateCatalogLocation(
     return updated;
   });
 }
+
+export function deleteCatalogLocation(
+  db: DatabaseSync,
+  id: number,
+  actor: AuthUser,
+  ipAddress: string
+): void {
+  const current = db.prepare("SELECT * FROM catalog_locations WHERE id = ?").get(id) as
+    | CatalogLocationRow
+    | undefined;
+  if (!current) {
+    throw new NotFoundError("Local não encontrado.");
+  }
+
+  withTransaction(db, () => {
+    db.prepare("DELETE FROM catalog_locations WHERE id = ?").run(id);
+    writeAuditLog(db, {
+      userId: actor.id,
+      userName: actor.full_name,
+      action: "DELETE",
+      entity: "catalog_location",
+      entityId: current.id,
+      summary: `Local removido: ${current.name}`,
+      before: current,
+      ipAddress
+    });
+  });
+}

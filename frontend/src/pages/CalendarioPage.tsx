@@ -1,4 +1,4 @@
-import { Calendar, ChevronLeft, ChevronRight, List, Plus } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, List, Plus, Printer } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CalendarMonthGrid } from "../components/calendar/CalendarMonthGrid";
 import { formatDateHeading } from "../components/calendar/calendarStyles";
@@ -17,9 +17,15 @@ interface CalendarioPageProps {
   movements: MovementItem[];
   onSelectMovement: (m: MovementItem) => void;
   onScheduleForDate: (dateKey: string) => void;
+  onPrintAgenda?: (payload: { periodLabel: string; events: CalendarEvent[] }) => void;
 }
 
-export function CalendarioPage({ movements, onSelectMovement, onScheduleForDate }: CalendarioPageProps) {
+export function CalendarioPage({
+  movements,
+  onSelectMovement,
+  onScheduleForDate,
+  onPrintAgenda
+}: CalendarioPageProps) {
   const todayKey = localDate();
   const [view, setView] = useState<"mensal" | "agenda">("mensal");
   const [selectedDate, setSelectedDate] = useState(todayKey);
@@ -58,6 +64,17 @@ export function CalendarioPage({ movements, onSelectMovement, onScheduleForDate 
 
   const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
   const overduePlanned = useMemo(() => filteredEvents.filter((ev) => ev.isOverdue), [filteredEvents]);
+
+  const periodEvents = useMemo(() => {
+    const visibleDateKeys = new Set(
+      view === "mensal"
+        ? monthCells.filter((c) => c.inMonth).map((c) => c.dateKey)
+        : weekDates
+    );
+    return filteredEvents.filter((ev) => visibleDateKeys.has(ev.dateKey));
+  }, [filteredEvents, monthCells, view, weekDates]);
+
+  const periodLabel = view === "mensal" ? monthTitle : `Semana de ${formatDateHeading(weekDates[0])}`;
 
   const shiftPeriod = (delta: number) => {
     if (view === "mensal") {
@@ -115,6 +132,15 @@ export function CalendarioPage({ movements, onSelectMovement, onScheduleForDate 
             </button>
           </div>
 
+          {onPrintAgenda && (
+            <button
+              type="button"
+              className="tw-btn"
+              onClick={() => onPrintAgenda({ periodLabel, events: periodEvents })}
+            >
+              <Printer className="w-4 h-4" aria-hidden="true" /> Gerar PDF
+            </button>
+          )}
           <button type="button" className="tw-btn tw-btn-primary" onClick={() => onScheduleForDate(selectedDate)}>
             <Plus className="w-4 h-4" aria-hidden="true" /> Agendar
           </button>

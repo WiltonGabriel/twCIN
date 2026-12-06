@@ -141,7 +141,7 @@ export function EquipmentPicker({
           placeholder="Ex.: Computador Sala 12, Projetor Epson, Cabo HDMI..."
           className="tw-input"
           style={{ paddingLeft: "2.25rem", paddingRight: selected || value.equipment_name ? "2.25rem" : undefined }}
-          aria-controls={`${inputId}-list`}
+          aria-controls={open && results.length > 0 ? `${inputId}-list` : undefined}
         />
         {value.equipment_name && (
           <button

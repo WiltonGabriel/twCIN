@@ -2,7 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 import type { EnvConfig } from "../config/env.js";
 import { writeAuditLog } from "../security/audit.js";
 import { hashPassword } from "../security/password.js";
+import { FULL_PERMISSIONS, serializeUserPermissions } from "../security/permissions.js";
 import { withTransaction } from "./connection.js";
+import { DEFAULT_ENTRY_TERM_TEXT, DEFAULT_LOAN_TERM_TEXT } from "../services/settings.service.js";
 
 export function seedInitialData(db: DatabaseSync, env: EnvConfig): void {
   const now = new Date().toISOString();
@@ -15,10 +17,14 @@ export function seedInitialData(db: DatabaseSync, env: EnvConfig): void {
     insertSetting.run("org_name", "Setor de TI", now);
     insertSetting.run("org_subtitle", "", now);
     insertSetting.run("org_document", "", now);
+    insertSetting.run("org_address", "", now);
     insertSetting.run("org_contact", "", now);
+    insertSetting.run("loan_term_text", DEFAULT_LOAN_TERM_TEXT, now);
+    insertSetting.run("entry_term_text", DEFAULT_ENTRY_TERM_TEXT, now);
     insertSetting.run("loan_term_footer", "", now);
     insertSetting.run("logo_data_url", "", now);
     insertSetting.run("loan_default_days", "7", now);
+    insertSetting.run("due_alert_days", "2", now);
     insertSetting.run("theme_preset", "cin", now);
     insertSetting.run("brand_color", "#002d6b", now);
     insertSetting.run("accent_color", "#c81018", now);
@@ -31,12 +37,13 @@ export function seedInitialData(db: DatabaseSync, env: EnvConfig): void {
       if (userCountRow.count === 0) {
         db.prepare(`
           INSERT INTO users (
-            full_name, username, password_hash, active, role, must_change_password, token_version, created_at, updated_at
-          ) VALUES (?, ?, ?, 1, 'admin', 1, 1, ?, ?)
+            full_name, username, password_hash, active, role, permissions_json, must_change_password, token_version, created_at, updated_at
+          ) VALUES (?, ?, ?, 1, 'admin', ?, 1, 1, ?, ?)
         `).run(
           env.seedAdminName || env.seedAdminUsername,
           env.seedAdminUsername.toLowerCase(),
           hashPassword(env.seedAdminPassword),
+          serializeUserPermissions(FULL_PERMISSIONS),
           now,
           now
         );

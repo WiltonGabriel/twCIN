@@ -501,3 +501,56 @@ export function updateMovement(
     return updated;
   });
 }
+
+export function deleteMovement(
+  db: DatabaseSync,
+  id: number,
+  actor: AuthUser,
+  ipAddress: string
+): void {
+  const current = findMovementByIdOrUuid(db, id);
+  if (!current) {
+    throw new NotFoundError("Movimentação não encontrada.");
+  }
+
+  withTransaction(db, () => {
+    db.prepare("DELETE FROM movements WHERE id = ?").run(current.id);
+
+    if (current.equipment_id) {
+      const anotherOpen = db
+        .prepare(
+          `SELECT id FROM movements
+           WHERE equipment_id = ?
+             AND status NOT IN ('agendado', 'devolvido', 'encaminhado', 'concluido', 'cancelado')
+           LIMIT 1`
+        )
+        .get(current.equipment_id);
+      if (!anotherOpen) {
+        const equip = db
+          .prepare("SELECT condition_status FROM catalog_equipments WHERE id = ?")
+          .get(current.equipment_id) as { condition_status: string } | undefined;
+        if (equip && ["emprestado", "em_uso", "manutencao", "avaliacao"].includes(equip.condition_status)) {
+          setEquipmentConditionFromMovement(
+            db,
+            current.equipment_id,
+            "disponivel",
+            `exclusão de ${current.document_code}`,
+            actor,
+            ipAddress
+          );
+        }
+      }
+    }
+
+    writeAuditLog(db, {
+      userId: actor.id,
+      userName: actor.full_name,
+      action: "DELETE",
+      entity: "movement",
+      entityId: current.id,
+      summary: `Movimentação ${current.document_code} removida (${current.equipment_name})`,
+      before: current,
+      ipAddress
+    });
+  });
+}

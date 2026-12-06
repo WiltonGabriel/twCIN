@@ -96,6 +96,73 @@ export function runScheduledBackup(
   return { filePath: finalPath, pruned };
 }
 
+export interface AutoBackupStatus {
+  enabled: boolean;
+  interval_hours: number;
+  retain_count: number;
+  total_files: number;
+  latest_file: string | null;
+  latest_at: string | null;
+  latest_size_bytes: number | null;
+}
+
+export function getAutoBackupStatus(
+  backupDir: string | undefined,
+  intervalHours = 0,
+  retainCount = 14
+): AutoBackupStatus {
+  const enabled = Boolean(backupDir && intervalHours > 0);
+  if (!backupDir || !fs.existsSync(backupDir)) {
+    return {
+      enabled,
+      interval_hours: intervalHours,
+      retain_count: retainCount,
+      total_files: 0,
+      latest_file: null,
+      latest_at: null,
+      latest_size_bytes: null
+    };
+  }
+  try {
+    const files = fs
+      .readdirSync(backupDir)
+      .filter((f) => f.startsWith(AUTO_BACKUP_PREFIX) && f.endsWith(".db"))
+      .sort((a, b) => b.localeCompare(a));
+    if (files.length === 0) {
+      return {
+        enabled,
+        interval_hours: intervalHours,
+        retain_count: retainCount,
+        total_files: 0,
+        latest_file: null,
+        latest_at: null,
+        latest_size_bytes: null
+      };
+    }
+    const latestName = files[0];
+    const stat = fs.statSync(path.join(backupDir, latestName));
+    return {
+      enabled,
+      interval_hours: intervalHours,
+      retain_count: retainCount,
+      total_files: files.length,
+      latest_file: latestName,
+      latest_at: new Date(stat.mtimeMs).toISOString(),
+      latest_size_bytes: stat.size
+    };
+  } catch {
+    return {
+      enabled,
+      interval_hours: intervalHours,
+      retain_count: retainCount,
+      total_files: 0,
+      latest_file: null,
+      latest_at: null,
+      latest_size_bytes: null
+    };
+  }
+}
+
 export function startScheduledBackups(
   db: DatabaseSync,
   options: { backupDir: string; intervalHours: number; retainCount: number },

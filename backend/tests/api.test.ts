@@ -1838,4 +1838,428 @@ describe("twCIN API — fluxo operacional v2", () => {
     await second.app.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
+
+  it("migra banco v1.1.0 (v4 catalogo-categorias) para v5 operacional e v6 permissoes preservando dados", async () => {
+    const { runMigrations } = await import("../src/db/migrations/index.js");
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(`
+        CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+        CREATE TABLE users (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          full_name TEXT NOT NULL,
+          username TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          active INTEGER NOT NULL DEFAULT 1,
+          role TEXT NOT NULL DEFAULT 'admin',
+          must_change_password INTEGER NOT NULL DEFAULT 0,
+          token_version INTEGER NOT NULL DEFAULT 1,
+          last_login_at TEXT,
+          password_changed_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE catalog_categories (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+          is_default INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE catalog_sectors (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+          is_default INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE catalog_locations (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+          sector_id INTEGER, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+        );
+        CREATE TABLE catalog_equipments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, client_uuid TEXT, name TEXT NOT NULL, patrimony TEXT UNIQUE,
+          category_id INTEGER, category TEXT NOT NULL DEFAULT '', ownership_type TEXT NOT NULL DEFAULT 'proprio_ti',
+          condition_status TEXT NOT NULL DEFAULT 'disponivel', origin_sector_id INTEGER, origin TEXT NOT NULL DEFAULT '',
+          received_from TEXT NOT NULL DEFAULT '', received_at TEXT, reason TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+          active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1,
+          created_by_id INTEGER, created_by_name TEXT NOT NULL DEFAULT '', updated_by_id INTEGER, updated_by_name TEXT NOT NULL DEFAULT '',
+          owner_returned_at TEXT, owner_received_by TEXT NOT NULL DEFAULT '', owner_returned_by_name TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE movements (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, client_uuid TEXT NOT NULL UNIQUE, document_code TEXT NOT NULL UNIQUE,
+          movement_type TEXT NOT NULL DEFAULT 'emprestimo', equipment_id INTEGER, equipment_name TEXT NOT NULL,
+          patrimony TEXT NOT NULL DEFAULT '', sector_id INTEGER, sector_name TEXT NOT NULL DEFAULT '',
+          install_location TEXT NOT NULL DEFAULT '', received_by TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'ativo', due_at TEXT, version INTEGER NOT NULL DEFAULT 1,
+          out_at TEXT NOT NULL, returned_at TEXT, registered_by_id INTEGER, registered_by_name TEXT NOT NULL,
+          returned_to_id INTEGER, returned_to_name TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE audit_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, user_name TEXT NOT NULL, action TEXT NOT NULL,
+          entity TEXT NOT NULL, entity_id INTEGER, summary TEXT NOT NULL, before_json TEXT, after_json TEXT,
+          ip_address TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+        );
+        CREATE TABLE revoked_sessions (jti TEXT PRIMARY KEY, expires_at TEXT NOT NULL);
+      `);
+      const now = "2026-11-11T10:00:00.000Z";
+      for (const [v, n] of [
+        [1, "esquema-base"],
+        [2, "perfis-usuario"],
+        [3, "setor-origem-recebimento"],
+        [4, "catalogo-categorias"]
+      ] as const) {
+        db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(v, n, now);
+      }
+      db.prepare(`
+        INSERT INTO users (full_name, username, password_hash, active, role, created_at, updated_at)
+        VALUES ('Admin Principal', 'admin', 'hash', 1, 'admin', ?, ?),
+               ('Auxiliar TI', 'auxiliar', 'hash', 1, 'tecnico', ?, ?)
+      `).run(now, now, now, now);
+      db.prepare("INSERT INTO catalog_categories (name, is_default, active, created_at, updated_at) VALUES ('Projetor', 0, 1, ?, ?)").run(now, now);
+      db.prepare(`
+        INSERT INTO movements (client_uuid, document_code, movement_type, equipment_name, patrimony, sector_name, install_location, received_by, status, out_at, registered_by_id, registered_by_name, created_at, updated_at)
+        VALUES ('uuid-v110', 'MOV-0050', 'emprestimo', 'Projetor Epson', 'PAT-50', 'Auditório', 'Palco', 'Carlos', 'ativo', ?, 1, 'Admin Principal', ?, ?)
+      `).run(now, now, now);
+
+      runMigrations(db);
+
+      const versions = (db.prepare("SELECT version FROM schema_migrations ORDER BY version").all() as Array<{ version: number }>).map((r) => r.version);
+      assert.deepEqual(versions, [1, 2, 3, 4, 5, 6]);
+
+      const mov = db.prepare("SELECT movement_type, status FROM movements WHERE document_code = 'MOV-0050'").get() as {
+        movement_type: string;
+        status: string;
+      };
+      assert.equal(mov.movement_type, "saida");
+      assert.equal(mov.status, "em_uso");
+
+      const aux = db.prepare("SELECT permissions_json FROM users WHERE username = 'auxiliar'").get() as { permissions_json: string };
+      const parsedAux = JSON.parse(aux.permissions_json) as Record<string, boolean>;
+      assert.equal(parsedAux.movimentacoes, true);
+      assert.equal(parsedAux.equipe, false);
+      assert.equal(parsedAux.backup, false);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("aplica permissões Acesso: por área, protege @admin, salva novas configs de Instituição e retorna status de backup", async () => {
+    const tmpBackupDir = fs.mkdtempSync(path.join(os.tmpdir(), "twcin-bkp-status-"));
+    try {
+      const built = await buildApp({
+        env: createTestEnv({
+          seedAdminUsername: undefined,
+          seedAdminPassword: undefined,
+          backupDir: tmpBackupDir,
+          autoBackupHours: 12,
+          autoBackupRetain: 7
+        }),
+        globalRateLimitMax: 1000
+      });
+      app = built.app;
+
+      const setupRes = await app.inject({
+        method: "POST",
+        url: "/api/auth/setup",
+        payload: { username: "admin", password: "AdminPassword123" }
+      });
+      assert.equal(setupRes.statusCode, 201);
+      assert.equal(setupRes.json().user.full_name, "Administrador");
+      assert.equal(setupRes.json().user.permissions.backup, true);
+      const adminCookie = extractCookie(setupRes.headers["set-cookie"]);
+      const adminId = setupRes.json().user.id as number;
+
+      // Protege @admin contra desativação, alteração de username ou remoção de permissões
+      for (const badPayload of [
+        { active: false },
+        { username: "outroadmin" },
+        { role: "tecnico" },
+        { permissions: { equipe: false } }
+      ]) {
+        const res = await app.inject({
+          method: "PATCH",
+          url: `/api/users/${adminId}`,
+          headers: authHeaders(adminCookie),
+          payload: badPayload
+        });
+        assert.equal(res.statusCode, 400);
+      }
+
+      // Salva novas configurações de Instituição e valida status de backup
+      const patchSettings = await app.inject({
+        method: "PATCH",
+        url: "/api/settings",
+        headers: authHeaders(adminCookie),
+        payload: {
+          org_address: "Bloco Central, Sala TI-02",
+          loan_term_text: "Termo customizado de empréstimo.",
+          entry_term_text: "Termo customizado de entrada.",
+          due_alert_days: 3
+        }
+      });
+      assert.equal(patchSettings.statusCode, 200);
+      assert.equal(patchSettings.json().settings.org_address, "Bloco Central, Sala TI-02");
+      assert.equal(patchSettings.json().settings.due_alert_days, 3);
+
+      runScheduledBackup(built.db, tmpBackupDir, 7);
+      const bkpStatus = await app.inject({
+        method: "GET",
+        url: "/api/backup/status",
+        headers: authHeaders(adminCookie)
+      });
+      assert.equal(bkpStatus.statusCode, 200);
+      assert.equal(bkpStatus.json().status.enabled, true);
+      assert.equal(bkpStatus.json().status.total_files, 1);
+
+      // Cria usuário limitado somente com Movimentações
+      const createLimited = await app.inject({
+        method: "POST",
+        url: "/api/users",
+        headers: authHeaders(adminCookie),
+        payload: {
+          full_name: "Operador Balcão",
+          username: "balcao",
+          password: "SenhaOperador2026",
+          must_change_password: false,
+          permissions: {
+            painel: true,
+            movimentacoes: true,
+            calendario: false,
+            inventario: false,
+            cadastros: false,
+            equipe: false,
+            auditoria: false,
+            instituicao: false,
+            backup: false
+          }
+        }
+      });
+      assert.equal(createLimited.statusCode, 201);
+      const limitedId = createLimited.json().item.id as number;
+
+      const loginLimited = await app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { username: "balcao", password: "SenhaOperador2026" }
+      });
+      assert.equal(loginLimited.statusCode, 200);
+      const limitedCookie = extractCookie(loginLimited.headers["set-cookie"]);
+
+      for (const [method, url, payload] of [
+        ["GET", "/api/users", undefined],
+        ["GET", "/api/audit", undefined],
+        ["GET", "/api/backup/status", undefined],
+        ["PATCH", "/api/settings", { org_name: "Bloqueado" }],
+        ["POST", "/api/backup", { password: "SenhaOperador2026" }],
+        ["POST", "/api/catalogs/equipments", { name: "Sem Permissao" }],
+        ["POST", "/api/catalogs/categories", { name: "Sem Permissao" }]
+      ] as const) {
+        const denied = await app.inject({ method, url, headers: authHeaders(limitedCookie), payload });
+        assert.equal(denied.statusCode, 403, `${method} ${url}`);
+      }
+
+      // Sync batch bloqueia operation sem permissão sem quebrar o lote
+      const syncDenied = await app.inject({
+        method: "POST",
+        url: "/api/sync",
+        headers: authHeaders(limitedCookie),
+        payload: { operations: [{ op_id: "op-denied-eq", type: "equipment.create", payload: { name: "Teste" } }] }
+      });
+      assert.equal(syncDenied.statusCode, 200);
+      assert.equal(syncDenied.json().results[0].status, "error");
+      assert.equal(syncDenied.json().snapshot.users.length, 0);
+
+      // Movimentação é permitida
+      const allowedMov = await app.inject({
+        method: "POST",
+        url: "/api/movements",
+        headers: authHeaders(limitedCookie),
+        payload: { movement_type: "entrada", equipment_name: "Monitor Balcão", reason: "Teste" }
+      });
+      assert.equal(allowedMov.statusCode, 201);
+
+      // Admin libera auditoria e instituicao -> token antigo é invalidado, após novo login passa a ter 200
+      const grantRes = await app.inject({
+        method: "PATCH",
+        url: `/api/users/${limitedId}`,
+        headers: authHeaders(adminCookie),
+        payload: { permissions: { auditoria: true, instituicao: true } }
+      });
+      assert.equal(grantRes.statusCode, 200);
+
+      const staleCheck = await app.inject({
+        method: "GET",
+        url: "/api/audit",
+        headers: authHeaders(limitedCookie)
+      });
+      assert.equal(staleCheck.statusCode, 401);
+
+      const relogin = await app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { username: "balcao", password: "SenhaOperador2026" }
+      });
+      const updatedCookie = extractCookie(relogin.headers["set-cookie"]);
+      const auditAllowed = await app.inject({
+        method: "GET",
+        url: "/api/audit",
+        headers: authHeaders(updatedCookie)
+      });
+      assert.equal(auditAllowed.statusCode, 200);
+    } finally {
+      fs.rmSync(tmpBackupDir, { recursive: true, force: true });
+    }
+  });
+
+  it("suporta DELETE completo (CRUD) em cadastros, inventário, movimentações e equipe com integridade e auditoria", async () => {
+    const built = await buildApp({ env: createTestEnv({ seedAdminUsername: undefined, seedAdminPassword: undefined }), globalRateLimitMax: 1000 });
+    app = built.app;
+    const setupRes = await app.inject({
+      method: "POST",
+      url: "/api/auth/setup",
+      payload: { username: "admin", password: "AdminPassword123" }
+    });
+    assert.equal(setupRes.statusCode, 201);
+    const cookie = extractCookie(setupRes.headers["set-cookie"]);
+    const adminId = setupRes.json().user.id as number;
+
+    // 1. Cria setor, categoria e local
+    const secRes = await app.inject({
+      method: "POST",
+      url: "/api/catalogs/sectors",
+      headers: authHeaders(cookie),
+      payload: { name: "Setor Temporário" }
+    });
+    assert.equal(secRes.statusCode, 201);
+    const secId = secRes.json().item.id as number;
+
+    const catRes = await app.inject({
+      method: "POST",
+      url: "/api/catalogs/categories",
+      headers: authHeaders(cookie),
+      payload: { name: "Categoria Temporária" }
+    });
+    assert.equal(catRes.statusCode, 201);
+    const catId = catRes.json().item.id as number;
+
+    const locRes = await app.inject({
+      method: "POST",
+      url: "/api/catalogs/locations",
+      headers: authHeaders(cookie),
+      payload: { name: "Sala Temporária", sector_id: secId }
+    });
+    assert.equal(locRes.statusCode, 201);
+    const locId = locRes.json().item.id as number;
+
+    // 2. Cria equipamento e movimentação de saída vinculada
+    const eqRes = await app.inject({
+      method: "POST",
+      url: "/api/catalogs/equipments",
+      headers: authHeaders(cookie),
+      payload: {
+        name: "Notebook CRUD",
+        patrimony: "PAT-CRUD-01",
+        category_id: catId,
+        origin_sector_id: secId,
+        ownership_type: "proprio_ti",
+        condition_status: "disponivel"
+      }
+    });
+    assert.equal(eqRes.statusCode, 201);
+    const eqId = eqRes.json().item.id as number;
+
+    const movRes = await app.inject({
+      method: "POST",
+      url: "/api/movements",
+      headers: authHeaders(cookie),
+      payload: {
+        movement_type: "saida",
+        equipment_id: eqId,
+        equipment_name: "Notebook CRUD",
+        destination_sector_id: secId,
+        destination_name: "Setor Temporário",
+        reason: "Teste de exclusão"
+      }
+    });
+    assert.equal(movRes.statusCode, 201);
+    const movId = movRes.json().item.id as number;
+
+    // Bloqueia exclusão do equipamento enquanto estiver fora em movimentação aberta
+    const blockedDelEq = await app.inject({
+      method: "DELETE",
+      url: `/api/catalogs/equipments/${eqId}`,
+      headers: authHeaders(cookie)
+    });
+    assert.equal(blockedDelEq.statusCode, 409);
+
+    // Excluir movimentação aberta restaura situação do equipamento para disponível
+    const delMov = await app.inject({
+      method: "DELETE",
+      url: `/api/movements/${movId}`,
+      headers: authHeaders(cookie)
+    });
+    assert.equal(delMov.statusCode, 200);
+    assert.equal(delMov.json().deleted, true);
+
+    const eqAfterMovDel = await app.inject({
+      method: "GET",
+      url: `/api/catalogs/equipments/${eqId}`,
+      headers: authHeaders(cookie)
+    });
+    assert.equal(eqAfterMovDel.statusCode, 200);
+    assert.equal(eqAfterMovDel.json().item.condition_status, "disponivel");
+
+    // Exclui local, setor, categoria e equipamento sem quebrar FKs
+    for (const url of [
+      `/api/catalogs/locations/${locId}`,
+      `/api/catalogs/sectors/${secId}`,
+      `/api/catalogs/categories/${catId}`,
+      `/api/catalogs/equipments/${eqId}`
+    ]) {
+      const delRes = await app.inject({ method: "DELETE", url, headers: authHeaders(cookie) });
+      assert.equal(delRes.statusCode, 200, url);
+      assert.equal(delRes.json().deleted, true);
+    }
+
+    // Protege @admin contra exclusão e permite excluir usuário secundário
+    const delAdmin = await app.inject({
+      method: "DELETE",
+      url: `/api/users/${adminId}`,
+      headers: authHeaders(cookie)
+    });
+    assert.equal(delAdmin.statusCode, 400);
+
+    const userRes = await app.inject({
+      method: "POST",
+      url: "/api/users",
+      headers: authHeaders(cookie),
+      payload: {
+        full_name: "Usuário Temporário",
+        username: "temporario",
+        password: "TempPassword123",
+        must_change_password: false
+      }
+    });
+    assert.equal(userRes.statusCode, 201);
+    const tempUserId = userRes.json().item.id as number;
+
+    const delTempUser = await app.inject({
+      method: "DELETE",
+      url: `/api/users/${tempUserId}`,
+      headers: authHeaders(cookie)
+    });
+    assert.equal(delTempUser.statusCode, 200);
+    assert.equal(delTempUser.json().deleted, true);
+
+    // Registra trilha DELETE em audit_logs
+    const auditDel = await app.inject({
+      method: "GET",
+      url: "/api/audit?action=DELETE&limit=20",
+      headers: authHeaders(cookie)
+    });
+    assert.equal(auditDel.statusCode, 200);
+    const entities = (auditDel.json().items as Array<{ entity: string }>).map((i) => i.entity);
+    for (const expectedEntity of ["movement", "catalog_location", "catalog_sector", "catalog_category", "catalog_equipment", "user"]) {
+      assert.ok(entities.includes(expectedEntity), `Esperava DELETE em audit_logs para ${expectedEntity}`);
+    }
+  });
 });

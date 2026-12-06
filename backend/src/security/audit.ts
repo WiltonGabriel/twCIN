@@ -8,6 +8,7 @@ export type AuditAction =
   | "SESSION_REVOKED"
   | "CREATE"
   | "UPDATE"
+  | "DELETE"
   | "STATUS_CHANGE"
   | "CONFIRM"
   | "COMPLETE"

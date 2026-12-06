@@ -1,8 +1,9 @@
-import { Database, FileSpreadsheet, Upload } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Clock, Database, FileSpreadsheet, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { apiFetch, apiRequest, ApiError, readFileAsBase64 } from "../../services/api";
-import type { CatalogEquipment, MovementItem } from "../../types";
+import type { AutoBackupStatus, CatalogEquipment, MovementItem } from "../../types";
 import { CONDITION_LABELS, MOVEMENT_TYPE_LABELS, OWNERSHIP_LABELS, movementStatusLabel } from "../../types/labels";
+import { isIsoInLocalDateRange } from "../../utils/sectorFilters";
 import { OnlineOnlyNotice } from "../common/OnlineOnlyNotice";
 
 function csvCell(value: unknown): string {
@@ -28,6 +29,12 @@ function toCsv(header: string[], rows: unknown[][]): string {
   return "\ufeff" + [header, ...rows].map((r) => r.map(csvCell).join(";")).join("\r\n");
 }
 
+function formatBytes(bytes: number | null): string {
+  if (!bytes || bytes <= 0) return "0 KB";
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 const stamp = () => new Date().toISOString().slice(0, 10);
 
 interface ExportPanelProps {
@@ -39,6 +46,11 @@ interface ExportPanelProps {
 }
 
 export function ExportPanel({ equipments, movements, online, canBackup, onBackupRestored }: ExportPanelProps) {
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [autoStatus, setAutoStatus] = useState<AutoBackupStatus | null>(null);
+  const [autoError, setAutoError] = useState<string | null>(null);
+
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -50,6 +62,22 @@ export function ExportPanel({ equipments, movements, online, canBackup, onBackup
   const [restoreMessage, setRestoreMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!canBackup || !online) return;
+    let cancelled = false;
+    setAutoError(null);
+    apiRequest<{ status: AutoBackupStatus }>("/api/backup/status")
+      .then((res) => {
+        if (!cancelled) setAutoStatus(res.status);
+      })
+      .catch((err) => {
+        if (!cancelled) setAutoError(err instanceof Error ? err.message : "Indisponível");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canBackup, online]);
 
   useEffect(() => {
     const dialog = confirmDialogRef.current;
@@ -68,6 +96,14 @@ export function ExportPanel({ equipments, movements, online, canBackup, onBackup
     dialog.addEventListener("close", onClose);
     return () => dialog.removeEventListener("close", onClose);
   }, []);
+
+  const filteredMovements = useMemo(
+    () =>
+      movements.filter((m) =>
+        isIsoInLocalDateRange(m.scheduled_at || m.out_at, fromDate, toDate)
+      ),
+    [movements, fromDate, toDate]
+  );
 
   const exportEquipments = () => {
     const csv = toCsv(
@@ -114,7 +150,7 @@ export function ExportPanel({ equipments, movements, online, canBackup, onBackup
         "Registrado por",
         "Observações"
       ],
-      movements.map((m) => [
+      filteredMovements.map((m) => [
         m.document_code,
         MOVEMENT_TYPE_LABELS[m.movement_type],
         m.equipment_name,
@@ -214,18 +250,90 @@ export function ExportPanel({ equipments, movements, online, canBackup, onBackup
 
   return (
     <div className="space-y-6">
+      {canBackup && (
+        <section
+          className="p-4 rounded-xl border space-y-2"
+          style={{ backgroundColor: "var(--bg)", borderColor: "var(--border)" }}
+          aria-labelledby="backup-auto-title"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h3 id="backup-auto-title" className="text-sm font-semibold flex items-center gap-1.5">
+              <Clock className="w-4 h-4" style={{ color: "var(--brand)" }} aria-hidden="true" />
+              Backups automáticos no servidor
+            </h3>
+            {autoStatus && (
+              <span
+                className="tw-badge"
+                style={{
+                  backgroundColor: autoStatus.enabled ? "var(--ok-soft)" : "var(--surface-alt)",
+                  color: autoStatus.enabled ? "var(--ok)" : "var(--text-muted)"
+                }}
+              >
+                {autoStatus.enabled ? `Ativo (a cada ${autoStatus.interval_hours}h)` : "Desativado"}
+              </span>
+            )}
+          </div>
+          {!online && (
+            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+              Conecte-se ao servidor para consultar os backups automáticos gravados em disco.
+            </p>
+          )}
+          {online && autoError && (
+            <p className="text-xs" style={{ color: "var(--warn)" }}>{autoError}</p>
+          )}
+          {online && autoStatus && (
+            <div className="text-xs space-y-1" style={{ color: "var(--text-muted)" }}>
+              {autoStatus.total_files > 0 ? (
+                <>
+                  <p>
+                    <strong style={{ color: "var(--text)" }}>{autoStatus.total_files}</strong> arquivo(s) gravados · retenção de{" "}
+                    <strong style={{ color: "var(--text)" }}>{autoStatus.retain_count}</strong> cópias
+                  </p>
+                  <p>
+                    Último arquivo: <span className="font-mono">{autoStatus.latest_file}</span> (
+                    {autoStatus.latest_at ? new Date(autoStatus.latest_at).toLocaleString("pt-BR") : ""} ·{" "}
+                    {formatBytes(autoStatus.latest_size_bytes)})
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Nenhum backup automático gravado ainda nesta pasta de dados (retenção configurada: {autoStatus.retain_count} cópias).
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">Exportar planilhas (CSV)</h3>
         <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-          Gera arquivos que abrem no Excel ou no Google Planilhas, com os dados que estão neste aparelho.
+          Gera arquivos que abrem no Excel ou Google Planilhas com os registros em cache neste aparelho.
         </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md">
+          <div>
+            <label htmlFor="csv-from" className="tw-label">Movimentações de</label>
+            <input id="csv-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="tw-input" />
+          </div>
+          <div>
+            <label htmlFor="csv-to" className="tw-label">Até</label>
+            <input id="csv-to" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="tw-input" />
+          </div>
+        </div>
+
         <div className="flex flex-wrap gap-2">
+          <button type="button" className="tw-btn" onClick={exportMovements}>
+            <FileSpreadsheet className="w-4 h-4" aria-hidden="true" /> Movimentações ({filteredMovements.length})
+          </button>
           <button type="button" className="tw-btn" onClick={exportEquipments}>
             <FileSpreadsheet className="w-4 h-4" aria-hidden="true" /> Equipamentos ({equipments.length})
           </button>
-          <button type="button" className="tw-btn" onClick={exportMovements}>
-            <FileSpreadsheet className="w-4 h-4" aria-hidden="true" /> Movimentações ({movements.length})
-          </button>
+          {(fromDate || toDate) && (
+            <button type="button" className="tw-btn tw-btn-sm" onClick={() => { setFromDate(""); setToDate(""); }}>
+              Limpar datas
+            </button>
+          )}
         </div>
       </section>
 
@@ -234,8 +342,7 @@ export function ExportPanel({ equipments, movements, online, canBackup, onBackup
           <section className="space-y-3 pt-4 border-t" style={{ borderColor: "var(--border)" }}>
             <h3 className="text-sm font-semibold">Exportar backup completo (.db)</h3>
             <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-              Baixa uma cópia integral do sistema (equipamentos, movimentações, setores, locais, usuários, aparência e auditoria).
-              Serve tanto para recuperação quanto para migrar tudo para outra instalação.
+              Baixa uma cópia integral do sistema (equipamentos, movimentações, setores, categorias, locais, usuários e auditoria).
             </p>
             {!online && <OnlineOnlyNotice text="Você está offline. Exportar ou importar o backup completo exige conexão." />}
             <form onSubmit={downloadBackup} className="flex flex-col sm:flex-row gap-2 max-w-lg">
@@ -287,7 +394,7 @@ export function ExportPanel({ equipments, movements, online, canBackup, onBackup
                 </label>
                 {restoreFile && (
                   <span className="text-xs font-mono" style={{ color: "var(--text-muted)" }}>
-                    {Math.max(1, Math.round(restoreFile.size / 1024))} KB
+                    {formatBytes(restoreFile.size)}
                   </span>
                 )}
               </div>
@@ -323,8 +430,8 @@ export function ExportPanel({ equipments, movements, online, canBackup, onBackup
             Restaurar backup agora?
           </h2>
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            O arquivo <strong>{restoreFile?.name}</strong> substituirá todos os equipamentos, movimentações, configurações,
-            aparência e contas atuais. Recomendamos exportar um backup atual antes de continuar.
+            O arquivo <strong>{restoreFile?.name}</strong> substituirá todos os equipamentos, movimentações, configurações e contas atuais.
+            Recomendamos exportar um backup atual antes de continuar.
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" autoFocus className="tw-btn" onClick={() => setConfirmOpen(false)}>

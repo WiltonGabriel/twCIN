@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AuthUser } from "../../security/auth.js";
 import { BadRequestError } from "../errors.js";
-import { createNamedCatalog, listNamedCatalog, updateNamedCatalog, type NamedCatalogSpec } from "./namedCatalog.js";
+import { createNamedCatalog, deleteNamedCatalog, listNamedCatalog, updateNamedCatalog, type NamedCatalogSpec } from "./namedCatalog.js";
 import type { CatalogSectorRow } from "./types.js";
 
 const SECTOR_CATALOG: NamedCatalogSpec = {
@@ -41,4 +41,13 @@ export function updateCatalogSector(
   ipAddress: string
 ): CatalogSectorRow {
   return updateNamedCatalog(db, SECTOR_CATALOG, id, input, actor, ipAddress);
+}
+
+export function deleteCatalogSector(
+  db: DatabaseSync,
+  id: number,
+  actor: AuthUser,
+  ipAddress: string
+): void {
+  deleteNamedCatalog(db, SECTOR_CATALOG, id, actor, ipAddress);
 }

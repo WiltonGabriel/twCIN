@@ -1,4 +1,4 @@
-import { Check, Eye, Printer, Undo2 } from "lucide-react";
+import { Check, Eye, Pencil, Printer, Trash2, Undo2 } from "lucide-react";
 import type { MovementItem } from "../../types";
 import {
   formatDate,
@@ -16,7 +16,10 @@ interface MovementsTableProps {
   items: MovementItem[];
   isScheduledTab: boolean;
   busyId: string | null;
+  online?: boolean;
   onSelectMovement: (m: MovementItem) => void;
+  onEditMovement?: (m: MovementItem) => void;
+  onDeleteMovement?: (m: MovementItem) => void;
   onQuickConfirm: (m: MovementItem) => void;
   onQuickReturn: (m: MovementItem) => void;
   onPrintSingle: (m: MovementItem) => void;
@@ -26,7 +29,10 @@ export function MovementsTable({
   items,
   isScheduledTab,
   busyId,
+  online = true,
   onSelectMovement,
+  onEditMovement,
+  onDeleteMovement,
   onQuickConfirm,
   onQuickReturn,
   onPrintSingle
@@ -139,10 +145,40 @@ export function MovementsTable({
                       type="button"
                       className="tw-btn tw-btn-sm"
                       aria-label={`PDF de ${m.document_code}`}
+                      title="Gerar PDF"
                       onClick={() => onPrintSingle(m)}
                     >
                       <Printer className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
+                    {onEditMovement && (
+                      <button
+                        type="button"
+                        className="tw-btn tw-btn-sm"
+                        aria-label={`Editar ${m.document_code}`}
+                        title="Editar"
+                        onClick={() => onEditMovement(m)}
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                    {onDeleteMovement && (
+                      <button
+                        type="button"
+                        className="tw-btn tw-btn-sm tw-btn-danger"
+                        disabled={!online || m.id <= 0 || busyId === m.client_uuid}
+                        aria-label={`Excluir ${m.document_code}`}
+                        title={
+                          !online
+                            ? "Exige conexão para excluir"
+                            : m.id <= 0
+                              ? "Aguarde a sincronização para excluir"
+                              : "Excluir movimentação"
+                        }
+                        onClick={() => onDeleteMovement(m)}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

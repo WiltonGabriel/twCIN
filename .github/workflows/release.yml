@@ -201,6 +201,8 @@ jobs:
           {
             echo "## twCIN ${TAG}"
             echo ""
+            echo "> ⚠️ **Pré-release (Beta):** versão em fase de testes beta — sujeita a ajustes rápidos entre pré-releases."
+            echo ""
             node -e '
               const fs = require("fs");
               const changelog = fs.existsSync("../CHANGELOG.md") ? fs.readFileSync("../CHANGELOG.md", "utf8") : "";
@@ -234,7 +236,8 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.testar.outputs.tag }}
-          name: "twCIN ${{ needs.testar.outputs.tag }}"
+          name: "twCIN ${{ needs.testar.outputs.tag }} (Beta)"
+          prerelease: true
           body_path: release-body.md
           generate_release_notes: true
           files: |

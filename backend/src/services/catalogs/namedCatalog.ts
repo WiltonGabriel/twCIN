@@ -125,3 +125,31 @@ export function updateNamedCatalog(
     return updated;
   });
 }
+
+export function deleteNamedCatalog(
+  db: DatabaseSync,
+  spec: NamedCatalogSpec,
+  id: number,
+  actor: AuthUser,
+  ipAddress: string
+): void {
+  const current = db.prepare(`SELECT * FROM ${spec.table} WHERE id = ?`).get(id) as CatalogNamedRow | undefined;
+  if (!current) {
+    throw new NotFoundError(spec.notFoundError);
+  }
+
+  withTransaction(db, () => {
+    db.prepare(`DELETE FROM ${spec.table} WHERE id = ?`).run(id);
+
+    writeAuditLog(db, {
+      userId: actor.id,
+      userName: actor.full_name,
+      action: "DELETE",
+      entity: spec.entity,
+      entityId: current.id,
+      summary: `${spec.label} removid${spec.label === "Categoria" ? "a" : "o"}: ${current.name}`,
+      before: current,
+      ipAddress
+    });
+  });
+}

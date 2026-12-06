@@ -3,6 +3,7 @@ import { AppShell } from "./components/layout/AppShell";
 import { MovementDetailDrawer } from "./components/movements/MovementDetailDrawer";
 import { MovementFormModal, type MovementFormInitial } from "./components/movements/MovementFormModal";
 import type { PdfPayload } from "./components/pdf/PdfModal";
+import { useAppearancePrefs } from "./hooks/useAppearancePrefs";
 import { useAuth } from "./hooks/useAuth";
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import { useSyncData } from "./hooks/sync";
@@ -17,6 +18,7 @@ import { apiRequest } from "./services/api";
 import { applyOrganizationAppearance } from "./theme/appearance";
 import type { MovementItem, MovementType, PageKey } from "./types";
 import { isMovementOpen, isOverdue, isScheduleOverdue } from "./types/labels";
+import { canAccessPage, firstAllowedPage } from "./types/permissions";
 
 const MovimentacoesPage = lazy(() =>
   import("./pages/MovimentacoesPage").then((m) => ({ default: m.MovimentacoesPage }))
@@ -26,6 +28,15 @@ const CalendarioPage = lazy(() =>
 );
 const AcervoSetoresPage = lazy(() =>
   import("./pages/AcervoSetoresPage").then((m) => ({ default: m.AcervoSetoresPage }))
+);
+const CadastrosPage = lazy(() =>
+  import("./pages/CadastrosPage").then((m) => ({ default: m.CadastrosPage }))
+);
+const UsuariosPage = lazy(() =>
+  import("./pages/UsuariosPage").then((m) => ({ default: m.UsuariosPage }))
+);
+const AuditoriaPage = lazy(() =>
+  import("./pages/AuditoriaPage").then((m) => ({ default: m.AuditoriaPage }))
 );
 const ConfiguracoesPage = lazy(() =>
   import("./pages/ConfiguracoesPage").then((m) => ({ default: m.ConfiguracoesPage }))
@@ -56,9 +67,10 @@ export function App() {
     refreshSession
   } = useAuth();
   const { preference, systemTheme, setPreference } = useTheme();
+  const appearance = useAppearancePrefs();
   const pwa = usePwaInstall();
 
-  const [activePage, setActivePage] = useState<PageKey>("inicio");
+  const [activePage, setActivePage] = useState<PageKey>(() => appearance.defaultPage);
   const [settingsTarget, setSettingsTarget] = useState<{ tab: SettingsTab | undefined; key: number }>({
     tab: undefined,
     key: 0
@@ -70,11 +82,25 @@ export function App() {
   const [logoutPrompt, setLogoutPrompt] = useState<{ pendingCount: number } | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const logoutDialogRef = useRef<HTMLDialogElement>(null);
+  const lastLoggedUserIdRef = useRef<number | null>(null);
 
   const resolvedTheme = preference === "system" ? systemTheme : preference;
   useEffect(() => {
     applyOrganizationAppearance(settings, resolvedTheme);
   }, [settings, resolvedTheme]);
+
+  useEffect(() => {
+    if (!user) {
+      lastLoggedUserIdRef.current = null;
+      return;
+    }
+    if (lastLoggedUserIdRef.current !== user.id) {
+      lastLoggedUserIdRef.current = user.id;
+      setActivePage(firstAllowedPage(user, appearance.defaultPage));
+    } else if (!canAccessPage(user, activePage)) {
+      setActivePage(firstAllowedPage(user, appearance.defaultPage));
+    }
+  }, [user, activePage, appearance.defaultPage]);
 
   useEffect(() => {
     const dialog = logoutDialogRef.current;
@@ -115,6 +141,10 @@ export function App() {
   }, [syncData.movements]);
 
   const navigate = (page: PageKey) => {
+    if (!canAccessPage(user, page)) {
+      setActivePage(firstAllowedPage(user));
+      return;
+    }
     if (page === "configuracoes") setSettingsTarget((s) => ({ tab: undefined, key: s.key + 1 }));
     setActivePage(page);
   };
@@ -130,6 +160,14 @@ export function App() {
 
   const openScheduleForDate = (dateKey: string) => {
     setFormInitial({ mode: "create", initialScheduledDate: dateKey });
+  };
+
+  const printMovementPdf = (item: MovementItem) => {
+    setPdfPayload({
+      kind: "movement",
+      item,
+      events: syncData.eventsByMovementId.get(item.id) ?? []
+    });
   };
 
   const requestLogout = async () => {
@@ -249,18 +287,35 @@ export function App() {
     );
   }
 
+  const handleDeleteEquipment = async (eq: { id: number }) => {
+    await apiRequest(`/api/catalogs/equipments/${eq.id}`, { method: "DELETE" });
+    await syncData.syncNow();
+  };
+
+  const handleDeleteMovement = async (m: MovementItem) => {
+    await apiRequest(`/api/movements/${m.id}`, { method: "DELETE" });
+    if (selectedMovementUuid === m.client_uuid) {
+      setSelectedMovementUuid(null);
+    }
+    await syncData.syncNow();
+  };
+
+  const effectivePage = canAccessPage(user, activePage) ? activePage : firstAllowedPage(user);
+
   return (
     <>
       <AppShell
         user={user}
         settings={settings}
-        activePage={activePage}
+        activePage={effectivePage}
         onNavigate={navigate}
         onNewMovement={() => openNewMovement()}
         onOpenAccount={() => openSettings("conta")}
         onLogout={() => void requestLogout()}
         themePreference={preference}
         onChangeTheme={setPreference}
+        sidebarCollapsed={appearance.sidebarCollapsed}
+        onToggleSidebar={() => appearance.setSidebarCollapsed(!appearance.sidebarCollapsed)}
         online={syncData.online}
         pendingCount={syncData.pendingCount}
         failedCount={syncData.failedOps.length}
@@ -272,10 +327,11 @@ export function App() {
         onOpenSync={() => openSettings("sincronizacao")}
         badges={navBadges}
       >
-        {activePage === "inicio" && (
+        {effectivePage === "painel" && (
           <PainelPage
             equipments={syncData.equipments}
             movements={syncData.movements}
+            dueAlertDays={settings.due_alert_days ?? 2}
             onNavigate={navigate}
             onNewMovement={openNewMovement}
             onSelectMovement={(m) => setSelectedMovementUuid(m.client_uuid)}
@@ -284,17 +340,20 @@ export function App() {
           />
         )}
 
-        {activePage === "movimentacoes" && (
+        {effectivePage === "movimentacoes" && (
           <Suspense fallback={<PageFallback />}>
             <MovimentacoesPage
               items={syncData.movements}
               equipments={syncData.equipments}
               sectors={syncData.sectors}
+              online={syncData.online}
               onNewMovement={openNewMovement}
               onSelectMovement={(m) => setSelectedMovementUuid(m.client_uuid)}
+              onEditMovement={(m) => setFormInitial({ mode: "edit", editingItem: m })}
+              onDeleteMovement={handleDeleteMovement}
               onQuickConfirm={(m) => syncData.confirmMovement(m)}
               onQuickReturn={(m) => syncData.completeMovement(m, { outcome: "devolvido" }).then(() => undefined)}
-              onPrintSingle={(item) => setPdfPayload({ kind: "movement", item })}
+              onPrintSingle={printMovementPdf}
               onPrintList={(list, title = "Movimentações de TI") =>
                 setPdfPayload({ kind: "movements_report", title, items: list, issuedBy: user.full_name })
               }
@@ -302,34 +361,41 @@ export function App() {
           </Suspense>
         )}
 
-        {activePage === "calendario" && (
+        {effectivePage === "calendario" && (
           <Suspense fallback={<PageFallback />}>
             <CalendarioPage
               movements={syncData.movements}
               onSelectMovement={(m) => setSelectedMovementUuid(m.client_uuid)}
               onScheduleForDate={openScheduleForDate}
+              onPrintAgenda={({ periodLabel, events }) =>
+                setPdfPayload({ kind: "calendar_agenda", periodLabel, events, issuedBy: user.full_name })
+              }
             />
           </Suspense>
         )}
 
-        {activePage === "acervo" && (
+        {effectivePage === "inventario" && (
           <Suspense fallback={<PageFallback />}>
             <AcervoSetoresPage
               sectors={syncData.sectors}
+              categories={syncData.categories}
               equipments={syncData.equipments}
               movements={syncData.movements}
               suggestions={syncData.suggestions}
+              online={syncData.online}
               onSelectMovement={(m) => setSelectedMovementUuid(m.client_uuid)}
               onMoveEquipment={(eq) =>
                 setFormInitial({ mode: "create", initialType: "saida", initialEquipment: eq })
               }
               onCreateEquipment={syncData.createEquipment}
               onUpdateEquipment={syncData.updateEquipment}
+              onDeleteEquipment={handleDeleteEquipment}
               onCreateSector={syncData.createSector}
+              onCreateCategory={syncData.createCategory}
               onOpenEquipmentAudit={(eq) =>
                 setAuditTarget({ entity: "catalog_equipment", entityId: eq.id, title: eq.name })
               }
-              onPrintMovement={(item) => setPdfPayload({ kind: "movement", item })}
+              onPrintMovement={printMovementPdf}
               onPrintEquipmentsReport={(list, title = "Catálogo de equipamentos") =>
                 setPdfPayload({ kind: "equipments_report", title, items: list, issuedBy: user.full_name })
               }
@@ -340,7 +406,45 @@ export function App() {
           </Suspense>
         )}
 
-        {activePage === "configuracoes" && (
+        {effectivePage === "cadastros" && (
+          <Suspense fallback={<PageFallback />}>
+            <CadastrosPage
+              sectors={syncData.sectors}
+              categories={syncData.categories}
+              locations={syncData.locations}
+              suggestions={syncData.suggestions}
+              online={syncData.online}
+              onCreateSector={syncData.createSector}
+              onCreateCategory={syncData.createCategory}
+              onRefresh={syncData.syncNow}
+            />
+          </Suspense>
+        )}
+
+        {effectivePage === "equipe" && (
+          <Suspense fallback={<PageFallback />}>
+            <UsuariosPage
+              users={syncData.users}
+              currentUser={user}
+              online={syncData.online}
+              onRefresh={syncData.syncNow}
+            />
+          </Suspense>
+        )}
+
+        {effectivePage === "auditoria" && (
+          <Suspense fallback={<PageFallback />}>
+            <AuditoriaPage
+              users={syncData.users}
+              online={syncData.online}
+              onPrintReport={(items, filterSummary) =>
+                setPdfPayload({ kind: "audit_report", items, filterSummary, issuedBy: user.full_name })
+              }
+            />
+          </Suspense>
+        )}
+
+        {effectivePage === "configuracoes" && (
           <Suspense fallback={<PageFallback />}>
             <ConfiguracoesPage
               key={settingsTarget.key}
@@ -349,24 +453,22 @@ export function App() {
               settings={settings}
               preference={preference}
               systemTheme={systemTheme}
+              appearance={appearance}
               pwa={pwa}
-              users={syncData.users}
               equipments={syncData.equipments}
               movements={syncData.movements}
               sectors={syncData.sectors}
               categories={syncData.categories}
               locations={syncData.locations}
-              suggestions={syncData.suggestions}
               online={syncData.online}
               syncing={syncData.syncing}
               pendingCount={syncData.pendingCount}
               failedOps={syncData.failedOps}
+              lastSyncedAt={syncData.lastSyncedAt}
               onSyncNow={() => void syncData.syncNow({ manual: true })}
+              onResetCache={syncData.resetLocalCacheAndSync}
               onRetryFailed={syncData.retryFailed}
               onDiscardFailed={syncData.discardFailed}
-              onCreateSector={syncData.createSector}
-              onCreateCategory={syncData.createCategory}
-              onRefresh={syncData.syncNow}
               onChangeTheme={setPreference}
               onChangePassword={changePassword}
               onSettingsUpdated={(updated) => setSettings(updated)}
@@ -414,7 +516,7 @@ export function App() {
           onConfirm={syncData.confirmMovement}
           onComplete={syncData.completeMovement}
           onAddEvent={syncData.addMovementEvent}
-          onPrint={(item) => setPdfPayload({ kind: "movement", item })}
+          onPrint={printMovementPdf}
           onOpenAudit={(item) =>
             setAuditTarget({
               entity: "movement",
@@ -422,6 +524,7 @@ export function App() {
               title: `${item.document_code} — ${item.equipment_name}`
             })
           }
+          onDelete={handleDeleteMovement}
           onClose={() => setSelectedMovementUuid(null)}
         />
 

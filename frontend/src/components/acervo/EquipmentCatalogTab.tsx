@@ -1,4 +1,4 @@
-import { Eye, History, Pencil, Plus, Printer } from "lucide-react";
+import { Eye, History, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { CatalogEquipment, MovementItem } from "../../types";
 import { CONDITION_LABELS, conditionStyle, isOverdue, OWNERSHIP_LABELS } from "../../types/labels";
@@ -8,11 +8,13 @@ interface EquipmentCatalogTabProps {
   equipments: CatalogEquipment[];
   openOutboundByEquip: Map<number, MovementItem>;
   sectorOptions: SectorFilterOption[];
+  online: boolean;
   onPrintEquipmentsReport: (items: CatalogEquipment[], title?: string) => void;
   onOpenNew: () => void;
   onMoveEquipment: (eq: CatalogEquipment) => void;
   onOpenDetails: (eq: CatalogEquipment) => void;
   onOpenEdit: (eq: CatalogEquipment) => void;
+  onDeleteEquipment: (eq: CatalogEquipment) => void;
   onOpenEquipmentAudit: (eq: CatalogEquipment) => void;
 }
 
@@ -20,11 +22,13 @@ export function EquipmentCatalogTab({
   equipments,
   openOutboundByEquip,
   sectorOptions,
+  online,
   onPrintEquipmentsReport,
   onOpenNew,
   onMoveEquipment,
   onOpenDetails,
   onOpenEdit,
+  onDeleteEquipment,
   onOpenEquipmentAudit
 }: EquipmentCatalogTabProps) {
   const [eqFilter, setEqFilter] = useState<"all" | "disponiveis" | "fora" | "atencao" | "inactive">("all");
@@ -170,17 +174,51 @@ export function EquipmentCatalogTab({
                         <button type="button" className="tw-btn tw-btn-sm" onClick={() => onMoveEquipment(eq)}>
                           Movimentar
                         </button>
-                        <button type="button" className="tw-btn tw-btn-sm" onClick={() => onOpenDetails(eq)}>
+                        <button
+                          type="button"
+                          className="tw-btn tw-btn-sm"
+                          aria-label={`Ver detalhes de ${eq.name}`}
+                          title="Ver detalhes"
+                          onClick={() => onOpenDetails(eq)}
+                        >
                           <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
-                        <button type="button" className="tw-btn tw-btn-sm" onClick={() => onOpenEdit(eq)}>
+                        <button
+                          type="button"
+                          className="tw-btn tw-btn-sm"
+                          aria-label={`Editar ${eq.name}`}
+                          title="Editar"
+                          onClick={() => onOpenEdit(eq)}
+                        >
                           <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                         {eq.id > 0 && (
-                          <button type="button" className="tw-btn tw-btn-sm" onClick={() => onOpenEquipmentAudit(eq)}>
+                          <button
+                            type="button"
+                            className="tw-btn tw-btn-sm"
+                            aria-label={`Auditoria de ${eq.name}`}
+                            title="Histórico de auditoria"
+                            onClick={() => onOpenEquipmentAudit(eq)}
+                          >
                             <History className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          className="tw-btn tw-btn-sm tw-btn-danger"
+                          disabled={!online || eq.id <= 0 || Boolean(out)}
+                          aria-label={`Excluir ${eq.name}`}
+                          title={
+                            out
+                              ? `Fora na movimentação ${out.document_code}`
+                              : !online
+                                ? "Exige conexão para excluir"
+                                : "Excluir equipamento"
+                          }
+                          onClick={() => onDeleteEquipment(eq)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
                       </div>
                     </td>
                   </tr>

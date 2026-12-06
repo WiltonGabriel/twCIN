@@ -1,4 +1,4 @@
-import type { MovementItem, PublicSettings } from "../../types";
+import type { MovementEventItem, MovementItem, PublicSettings } from "../../types";
 import { MOVEMENT_TYPE_LABELS, movementStatusLabel } from "../../types/labels";
 
 function formatDateTime(iso: string | null | undefined): string {
@@ -20,7 +20,31 @@ function formatDateOnly(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("pt-BR");
 }
 
-export function MovementReceiptDocument({ item: m, settings }: { item: MovementItem; settings: PublicSettings }) {
+const DEFAULT_LOAN_TERM =
+  "O recebedor declara estar ciente do empréstimo/entrega do equipamento descrito acima, assumindo responsabilidade pela guarda, zelo e devolução integral no prazo acordado.";
+const DEFAULT_ENTRY_TERM =
+  "Comprovante de recebimento do equipamento pelo Setor de TI para análise, manutenção ou custódia, mediante conferência visual no ato da entrega.";
+
+export function MovementReceiptDocument({
+  item: m,
+  events = [],
+  settings
+}: {
+  item: MovementItem;
+  events?: MovementEventItem[];
+  settings: PublicSettings;
+}) {
+  const termText =
+    m.movement_type === "entrada"
+      ? settings.entry_term_text?.trim() || DEFAULT_ENTRY_TERM
+      : m.movement_type === "saida" && m.status !== "devolvido"
+        ? settings.loan_term_text?.trim() || DEFAULT_LOAN_TERM
+        : "Registro operacional emitido para controle interno de movimentações do setor de TI.";
+
+  const orderedEvents = [...events].sort(
+    (a, b) => a.event_at.localeCompare(b.event_at) || a.id - b.id
+  );
+
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border border-slate-300 rounded-lg p-4">
@@ -110,12 +134,37 @@ export function MovementReceiptDocument({ item: m, settings }: { item: MovementI
         )}
       </div>
 
+      {orderedEvents.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+            Histórico de etapas e atualizações
+          </h3>
+          <table className="w-full text-xs border-collapse border border-slate-300">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-300 text-left">
+                <th scope="col" className="py-1.5 px-2">Data / Hora</th>
+                <th scope="col" className="py-1.5 px-2">Etapa / Evento</th>
+                <th scope="col" className="py-1.5 px-2">Responsável</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orderedEvents.map((ev) => (
+                <tr key={ev.id} className="border-b border-slate-200">
+                  <td className="py-1.5 px-2 whitespace-nowrap font-mono">{formatDateTime(ev.event_at)}</td>
+                  <td className="py-1.5 px-2">
+                    <strong>{ev.title}</strong>
+                    {ev.note ? <div className="text-slate-600">{ev.note}</div> : null}
+                  </td>
+                  <td className="py-1.5 px-2">{ev.actor_name || "-"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <p className="text-xs leading-relaxed pt-2">
-        {m.movement_type === "entrada"
-          ? "Confirmamos o registro de entrada/atendimento do item acima junto ao setor de Tecnologia da Informação."
-          : m.movement_type === "saida" && m.status !== "devolvido"
-            ? "Declaro ter recebido o item acima em boas condições, comprometendo-me a zelar por ele e devolvê-lo ao setor de TI conforme combinado."
-            : "Registro operacional emitido para controle interno de movimentações do setor de TI."}
+        {termText}
         {settings.loan_term_footer ? ` ${settings.loan_term_footer}` : ""}
       </p>
 

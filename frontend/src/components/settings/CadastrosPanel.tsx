@@ -1,7 +1,8 @@
-import { Pencil, Plus, X } from "lucide-react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { apiRequest } from "../../services/api";
 import type { CatalogCategory, CatalogLocation, CatalogNamedItem, CatalogSector, SuggestionsPayload } from "../../types";
+import { ConfirmDialog } from "../common/ConfirmDialog";
 import { OnlineOnlyNotice } from "../common/OnlineOnlyNotice";
 
 interface CadastrosPanelProps {
@@ -48,6 +49,7 @@ interface NamedCatalogSectionProps<T extends CatalogNamedItem> {
   online: boolean;
   onCreate: (payload: { name: string; is_default?: boolean }) => Promise<T>;
   onEdit: (item: T) => void;
+  onDelete: (item: T) => void;
   onError: (msg: string | null) => void;
   createErrorFallback: string;
 }
@@ -64,6 +66,7 @@ function NamedCatalogSection<T extends CatalogNamedItem>({
   online,
   onCreate,
   onEdit,
+  onDelete,
   onError,
   createErrorFallback
 }: NamedCatalogSectionProps<T>) {
@@ -126,9 +129,20 @@ function NamedCatalogSection<T extends CatalogNamedItem>({
                 </span>
               )}
             </div>
-            <button type="button" className="tw-btn tw-btn-sm" disabled={!online} onClick={() => onEdit({ ...item })}>
-              <Pencil className="w-3 h-3" aria-hidden="true" /> Editar
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button type="button" className="tw-btn tw-btn-sm" disabled={!online} onClick={() => onEdit({ ...item })}>
+                <Pencil className="w-3 h-3" aria-hidden="true" /> Editar
+              </button>
+              <button
+                type="button"
+                className="tw-btn tw-btn-sm tw-btn-danger"
+                disabled={!online}
+                aria-label={`Excluir ${item.name}`}
+                onClick={() => onDelete(item)}
+              >
+                <Trash2 className="w-3 h-3" aria-hidden="true" /> Excluir
+              </button>
+            </div>
           </li>
         ))}
         {items.length === 0 && <li className="text-xs" style={{ color: "var(--text-muted)" }}>{emptyText}</li>}
@@ -179,6 +193,14 @@ export function CadastrosPanel({
   const [editingSec, setEditingSec] = useState<CatalogSector | null>(null);
   const [editingCat, setEditingCat] = useState<CatalogCategory | null>(null);
   const [editingLoc, setEditingLoc] = useState<CatalogLocation | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { kind: "sector"; item: CatalogSector }
+    | { kind: "category"; item: CatalogCategory }
+    | { kind: "location"; item: CatalogLocation }
+    | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const secDialogRef = useDialog(Boolean(editingSec), () => setEditingSec(null));
   const catDialogRef = useDialog(Boolean(editingCat), () => setEditingCat(null));
@@ -248,6 +270,27 @@ export function CadastrosPanel({
     }, "Erro ao editar local.");
   };
 
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    const endpoint =
+      confirmDelete.kind === "sector"
+        ? `/api/catalogs/sectors/${confirmDelete.item.id}`
+        : confirmDelete.kind === "category"
+          ? `/api/catalogs/categories/${confirmDelete.item.id}`
+          : `/api/catalogs/locations/${confirmDelete.item.id}`;
+    try {
+      await apiRequest(endpoint, { method: "DELETE" });
+      setConfirmDelete(null);
+      await onRefresh();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Erro ao excluir registro.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {!online && (
@@ -272,6 +315,10 @@ export function CadastrosPanel({
           online={online}
           onCreate={onCreateSector}
           onEdit={setEditingSec}
+          onDelete={(item) => {
+            setDeleteError(null);
+            setConfirmDelete({ kind: "sector", item });
+          }}
           onError={setError}
           createErrorFallback="Erro ao cadastrar setor."
         />
@@ -288,6 +335,10 @@ export function CadastrosPanel({
           online={online}
           onCreate={onCreateCategory}
           onEdit={setEditingCat}
+          onDelete={(item) => {
+            setDeleteError(null);
+            setConfirmDelete({ kind: "category", item });
+          }}
           onError={setError}
           createErrorFallback="Erro ao cadastrar categoria."
         />
@@ -326,9 +377,23 @@ export function CadastrosPanel({
                     {loc.active === 0 && <span style={{ color: "var(--cin-red)" }}>Inativo</span>}
                   </div>
                 </div>
-                <button type="button" className="tw-btn tw-btn-sm" disabled={!online} onClick={() => setEditingLoc({ ...loc })}>
-                  <Pencil className="w-3 h-3" aria-hidden="true" /> Editar
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button type="button" className="tw-btn tw-btn-sm" disabled={!online} onClick={() => setEditingLoc({ ...loc })}>
+                    <Pencil className="w-3 h-3" aria-hidden="true" /> Editar
+                  </button>
+                  <button
+                    type="button"
+                    className="tw-btn tw-btn-sm tw-btn-danger"
+                    disabled={!online}
+                    aria-label={`Excluir ${loc.name}`}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setConfirmDelete({ kind: "location", item: loc });
+                    }}
+                  >
+                    <Trash2 className="w-3 h-3" aria-hidden="true" /> Excluir
+                  </button>
+                </div>
               </li>
             );
           })}
@@ -419,6 +484,27 @@ export function CadastrosPanel({
           </form>
         )}
       </dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title={
+          confirmDelete?.kind === "sector"
+            ? `Excluir setor "${confirmDelete.item.name}"?`
+            : confirmDelete?.kind === "category"
+              ? `Excluir categoria "${confirmDelete.item.name}"?`
+              : confirmDelete
+                ? `Excluir local "${confirmDelete.item.name}"?`
+                : ""
+        }
+        description="O item será removido do catálogo. Movimentações e históricos já gravados preservarão os nomes registrados."
+        confirmLabel="Excluir definitivamente"
+        busy={deleting}
+        error={deleteError}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => {
+          if (!deleting) setConfirmDelete(null);
+        }}
+      />
     </div>
   );
 }

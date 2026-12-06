@@ -311,7 +311,7 @@ describe("twCIN Frontend — testes de componentes e interação", () => {
     await waitFor(() => assert.deepEqual(createdNames, ["Perif"]));
   });
 
-  it("AcervoSetoresPage: alterna para catálogo de equipamentos e cadastra equipamento", async () => {
+  it("Inventário: alterna para catálogo de equipamentos e cadastra equipamento com Categoria", async () => {
     const created: Array<Record<string, unknown>> = [];
     render(
       <AcervoSetoresPage
@@ -392,5 +392,54 @@ describe("twCIN Frontend — testes de componentes e interação", () => {
     await waitFor(() => {
       assert.ok(screen.getByRole("alert").textContent?.includes("Usuário ou senha inválidos."));
     });
+  });
+
+  it("Equipe (UsuariosPage): exibe selo Conta principal em @admin e checkboxes Acesso:", async () => {
+    const { UsuariosPage } = await import("../src/pages/UsuariosPage");
+    render(
+      <UsuariosPage
+        users={[
+          {
+            id: 1,
+            full_name: "Administrador",
+            username: "admin",
+            role: "admin",
+            permissions: {
+              painel: true,
+              movimentacoes: true,
+              calendario: true,
+              inventario: true,
+              cadastros: true,
+              equipe: true,
+              auditoria: true,
+              instituicao: true,
+              backup: true
+            },
+            active: 1,
+            must_change_password: 0,
+            last_login_at: NOW,
+            password_changed_at: NOW,
+            created_at: NOW,
+            updated_at: NOW
+          }
+        ]}
+        currentUser={{
+          id: 1,
+          username: "admin",
+          full_name: "Administrador",
+          role: "admin",
+          must_change_password: false,
+          last_login_at: NOW
+        }}
+        online
+        onRefresh={async () => {}}
+      />
+    );
+
+    assert.ok(screen.getByRole("heading", { name: "Equipe" }));
+    assert.ok(screen.getByText("Conta principal"));
+    assert.ok(screen.getAllByText(/Acesso:/i).length >= 1);
+    assert.ok(screen.getByRole("checkbox", { name: /Auditoria/i }));
+    assert.ok(screen.getByRole("checkbox", { name: /Instituição/i }));
   });
 });

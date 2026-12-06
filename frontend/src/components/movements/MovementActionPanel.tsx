@@ -6,6 +6,7 @@ import {
   Pencil,
   Printer,
   Send,
+  Trash2,
   Undo2,
   XCircle
 } from "lucide-react";
@@ -20,6 +21,7 @@ interface MovementActionPanelProps {
   scheduled: boolean;
   open: boolean;
   busy: boolean;
+  online: boolean;
   suggestions: SuggestionsPayload;
   actionPanel: MovementActionKind;
   outcomeChoice: MovementOutcome;
@@ -46,6 +48,7 @@ interface MovementActionPanelProps {
   onEdit: (m: MovementItem) => void;
   onPrint: (m: MovementItem) => void;
   onOpenAudit: (m: MovementItem) => void;
+  onRequestDelete?: (m: MovementItem) => void;
 }
 
 export function MovementActionPanel(props: MovementActionPanelProps) {
@@ -54,6 +57,7 @@ export function MovementActionPanel(props: MovementActionPanelProps) {
     scheduled,
     open,
     busy,
+    online,
     suggestions,
     actionPanel,
     outcomeChoice,
@@ -167,6 +171,16 @@ export function MovementActionPanel(props: MovementActionPanelProps) {
         {movement.id > 0 && (
           <button type="button" className="tw-btn tw-btn-sm" onClick={() => props.onOpenAudit(movement)}>
             <History className="w-3.5 h-3.5" aria-hidden="true" /> Auditoria
+          </button>
+        )}
+        {props.onRequestDelete && (
+          <button
+            type="button"
+            disabled={busy || !online || movement.id <= 0}
+            className="tw-btn tw-btn-sm tw-btn-danger"
+            onClick={() => props.onRequestDelete?.(movement)}
+          >
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Excluir
           </button>
         )}
       </div>

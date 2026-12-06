@@ -4,6 +4,7 @@ import { isoToLocalDate, isoToLocalTime, localDate, localTime } from "../../util
 export interface EquipmentFormState {
   name: string;
   patrimony: string;
+  category_id: number | null;
   category: string;
   ownership_type: EquipmentOwnership;
   condition_status: EquipmentCondition;
@@ -22,6 +23,7 @@ export function emptyEqForm(): EquipmentFormState {
   return {
     name: "",
     patrimony: "",
+    category_id: null,
     category: "",
     ownership_type: "proprio_ti",
     condition_status: "disponivel",
@@ -41,6 +43,7 @@ export function formFromEq(eq: CatalogEquipment): EquipmentFormState {
   return {
     name: eq.name,
     patrimony: eq.patrimony || "",
+    category_id: eq.category_id ?? null,
     category: eq.category,
     ownership_type: eq.ownership_type,
     condition_status: eq.condition_status,

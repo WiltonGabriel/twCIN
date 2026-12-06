@@ -1,17 +1,32 @@
 import { Lock, LogOut } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../../services/api";
-import type { AuthUser } from "../../types";
+import type { AuthUser, PageKey } from "../../types";
+import {
+  hasPermission,
+  MODULE_PAGE_ORDER,
+  PERMISSION_KEYS,
+  PERMISSION_LABELS
+} from "../../types/permissions";
 import { OnlineOnlyNotice } from "../common/OnlineOnlyNotice";
 
 interface AccountSettingsTabProps {
   user: AuthUser;
   online: boolean;
+  defaultPage: PageKey;
+  onChangeDefaultPage: (page: PageKey) => void;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<AuthUser>;
   onLogoutAll: () => Promise<void>;
 }
 
-export function AccountSettingsTab({ user, online, onChangePassword, onLogoutAll }: AccountSettingsTabProps) {
+export function AccountSettingsTab({
+  user,
+  online,
+  defaultPage,
+  onChangeDefaultPage,
+  onChangePassword,
+  onLogoutAll
+}: AccountSettingsTabProps) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -26,6 +41,15 @@ export function AccountSettingsTab({ user, online, onChangePassword, onLogoutAll
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() || "")
     .join("");
+
+  const grantedAreas = PERMISSION_KEYS.filter((k) => hasPermission(user, k));
+  const allowedPages: Array<{ page: PageKey; label: string }> = [
+    ...MODULE_PAGE_ORDER.filter((m) => hasPermission(user, m.permission)).map((m) => ({
+      page: m.page as PageKey,
+      label: PERMISSION_LABELS[m.permission]
+    })),
+    { page: "configuracoes", label: "Configurações" }
+  ];
 
   const handlePasswordSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -72,29 +96,77 @@ export function AccountSettingsTab({ user, online, onChangePassword, onLogoutAll
   return (
     <div className="space-y-6">
       <div
-        className="p-4 rounded-xl border flex flex-wrap items-center justify-between gap-4"
+        className="p-4 rounded-xl border space-y-3"
         style={{ backgroundColor: "var(--bg)", borderColor: "var(--border)" }}
       >
-        <div className="flex items-center gap-3">
-          <div
-            className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
-            style={{ backgroundColor: "var(--brand)", color: "var(--brand-fg)" }}
-            aria-hidden="true"
-          >
-            {initials || "TI"}
-          </div>
-          <div>
-            <div className="text-sm font-semibold">{user.full_name}</div>
-            <div className="text-xs font-mono" style={{ color: "var(--text-muted)" }}>
-              @{user.username}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
+              style={{ backgroundColor: "var(--brand)", color: "var(--brand-fg)" }}
+              aria-hidden="true"
+            >
+              {initials || "TI"}
+            </div>
+            <div>
+              <div className="text-sm font-semibold">{user.full_name}</div>
+              <div className="text-xs font-mono" style={{ color: "var(--text-muted)" }}>
+                @{user.username}
+              </div>
             </div>
           </div>
+          {user.last_login_at && (
+            <div className="text-xs" style={{ color: "var(--text-muted)" }}>
+              Último acesso: <strong>{new Date(user.last_login_at).toLocaleString("pt-BR")}</strong>
+            </div>
+          )}
         </div>
-        {user.last_login_at && (
-          <div className="text-xs" style={{ color: "var(--text-muted)" }}>
-            Último acesso: <strong>{new Date(user.last_login_at).toLocaleString("pt-BR")}</strong>
-          </div>
-        )}
+
+        <div className="pt-2 border-t flex flex-wrap items-center gap-1.5" style={{ borderColor: "var(--border)" }}>
+          <span className="text-xs font-semibold mr-1" style={{ color: "var(--text-muted)" }}>
+            Acesso:
+          </span>
+          {grantedAreas.length === PERMISSION_KEYS.length ? (
+            <span className="tw-badge" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>
+              Acesso total
+            </span>
+          ) : grantedAreas.length === 0 ? (
+            <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+              Somente configurações pessoais
+            </span>
+          ) : (
+            grantedAreas.map((key) => (
+              <span
+                key={key}
+                className="tw-badge"
+                style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" }}
+              >
+                {PERMISSION_LABELS[key]}
+              </span>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="tw-card p-4 space-y-2 max-w-xl" style={{ backgroundColor: "var(--bg)" }}>
+        <label htmlFor="cfg-default-page" className="tw-label">
+          Página inicial ao entrar no sistema
+        </label>
+        <select
+          id="cfg-default-page"
+          value={allowedPages.some((p) => p.page === defaultPage) ? defaultPage : allowedPages[0].page}
+          onChange={(e) => onChangeDefaultPage(e.target.value as PageKey)}
+          className="tw-input"
+        >
+          {allowedPages.map((opt) => (
+            <option key={opt.page} value={opt.page}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          Preferência salva neste navegador.
+        </p>
       </div>
 
       <form

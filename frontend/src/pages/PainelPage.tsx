@@ -17,6 +17,7 @@ import {
 interface PainelPageProps {
   equipments: CatalogEquipment[];
   movements: MovementItem[];
+  dueAlertDays?: number;
   onNavigate: (page: PageKey) => void;
   onNewMovement: (type?: MovementType) => void;
   onSelectMovement: (m: MovementItem) => void;
@@ -27,6 +28,7 @@ interface PainelPageProps {
 export function PainelPage({
   equipments,
   movements,
+  dueAlertDays = 2,
   onNavigate,
   onNewMovement,
   onSelectMovement,
@@ -38,7 +40,8 @@ export function PainelPage({
   const [error, setError] = useState<string | null>(null);
 
   const now = Date.now();
-  const in7Days = now + 7 * 24 * 60 * 60 * 1000;
+  const dueWindowMs = Math.max(0, dueAlertDays) * 24 * 60 * 60 * 1000;
+  const dueHorizon = now + Math.max(7 * 24 * 60 * 60 * 1000, dueWindowMs);
 
   const inTiEntries = useMemo(
     () =>
@@ -73,7 +76,7 @@ export function PainelPage({
       }));
     const dueLoans = movements
       .filter((m) => m.movement_type === "saida" && m.status === "em_uso" && !m.is_permanent && m.due_at)
-      .filter((m) => new Date(m.due_at!).getTime() <= in7Days)
+      .filter((m) => new Date(m.due_at!).getTime() <= dueHorizon)
       .map((m) => ({
         key: `due:${m.client_uuid}`,
         kind: "due" as const,
@@ -83,9 +86,9 @@ export function PainelPage({
       }));
 
     return [...scheduled, ...dueLoans]
-      .filter((item) => item.isOverdue || new Date(item.iso).getTime() <= in7Days)
+      .filter((item) => item.isOverdue || new Date(item.iso).getTime() <= dueHorizon)
       .sort((a, b) => Number(b.isOverdue) - Number(a.isOverdue) || a.iso.localeCompare(b.iso));
-  }, [movements, now, in7Days]);
+  }, [movements, now, dueHorizon]);
 
   const recentActivity = useMemo(
     () => [...movements].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8),
