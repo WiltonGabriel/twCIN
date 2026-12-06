@@ -8,21 +8,26 @@
 ![PWA](https://img.shields.io/badge/PWA-Offline--First-5A0FC8)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-blue.svg)
 
-Aplicação web progressiva (PWA) offline-first para gestão interna do setor de TI, controle de equipamentos sob custódia, movimentações, empréstimos e comprovações por setor.
+Aplicação web progressiva (PWA) offline-first para gestão operacional do setor de Tecnologia da Informação do Colégio Isaac Newton — focada em entradas no TI, saídas, transferências, devoluções, agendamentos, calendário e rastreabilidade completa.
 
-## O que o projeto faz
+## Proposta e foco operacional
 
-O **twCIN** oferece à equipe de TI um ambiente único para controlar equipamentos sob custódia (**Equipamentos**), registrar saídas para outros setores (**Movimentações**), consultar e imprimir tudo de um setor específico (**Por Setor**), acompanhar pendências e indicadores (**Início**) e administrar equipe, aparência e dados (**Configurações**), sem depender de portal de chamados para usuários finais.
+O **twCIN** foi desenhado especificamente para a rotina de uma equipe enxuta de **2 técnicos de TI** com o mesmo nível de responsabilidade: sem burocracia de chamados para usuários finais, sem hierarquias rígidas de permissão e sem depender de cadastro prévio de patrimônio para registrar o que entra ou sai do setor.
 
 ## Principais recursos
 
-- **Visão rápida (`Início`):** busca unificada (inclusive em itens devolvidos ao dono), empréstimos atrasados e vencendo, equipamentos em manutenção/avaliação, o que está emprestado agora e aba **Indicadores**.
-- **Gestão de equipamentos e custódia (`Equipamentos`):** distingue itens próprios, estoque e equipamentos de terceiros/setores com vínculo opcional/obrigatório ao setor de origem (`origin_sector_id`), data real de recebimento (`received_at`), fluxo **Devolver ao dono**, filtro exclusivo **Devolvidos ao dono** e **Comprovante PDF** individual com assinaturas.
-- **Dossiê unificado por setor (`Por Setor`):** selecione um setor (ex.: *Recursos Didáticos*) e veja em uma tela o que está com ele agora, o que ele trouxe para conserto, o que já devolvemos ao setor e o histórico/doações, com filtro de período e **Imprimir dossiê PDF**.
-- **Movimentações com regras (`Movimentações`):** código sequencial `MOV-XXXX`, prazo configurável, filtro por setor também na aba **Em aberto**, histórico completo, devoluções e termo PDF com assinatura.
-- **Auditoria e backups:** trilha imutável em `audit_logs`, exportação de planilhas CSV, backup/restauração atômica `.db` pela interface (inclusive no setup inicial de novos servidores) e **backup automático em disco** com retenção configurável.
-- **PWA offline-first e identidade visual:** cache `IndexedDB` (Dexie), fila offline por usuário com resolução de conflitos, personalização de paletas, imagem de fundo, logo sincronizada com o favicon da aba e editor/recortador de imagens com conversão para WebP e download.
-- **Pronto para servidor:** encerramento gracioso (`SIGTERM`/`SIGINT`), healthcheck SQLite em `/api/health`, suporte a Docker não-privilegiado, pacote portátil + Serviço nativo para Windows Server e serviço `systemd` para Linux.
+- **Painel operacional (`Painel`):** visão imediata do que está **no TI aguardando atendimento**, do que está **fora/emprestado com setores**, compromissos dos próximos 7 dias, alertas de atraso e busca global instantânea.
+- **Movimentações unificadas e sem burocracia (`Movimentações`):**
+  - Registra **Entrada no TI**, **Saída do TI** (empréstimo ou entrega fixa) e **Transferência entre setores/locais** em segundos — com ou sem equipamento previamente cadastrado no catálogo.
+  - **Motivo em destaque** (com sugestões rápidas por tipo), categoria, patrimônio e número de série opcionais.
+  - **Ciclo de vida no mesmo registro**: entradas evoluem por etapas (`Recebido no TI` → `Em análise` → `Em manutenção` → `Aguardando` → `Pronto`) e encerram como `Devolvido`, `Encaminhado` (com criação opcional de movimentação vinculada) ou `Concluído`.
+  - **Gaveta de detalhes completa**: trajetória cronológica (`movement_events`), adição rápida de notas/etapas e lista de movimentações relacionadas.
+- **Calendário operacional (`Calendário`):** visão **Mensal** e **Semana/Agenda** diferenciando visualmente movimentações realizadas (borda sólida), agendamentos futuros e devoluções previstas (borda tracejada) e atrasos, com criação rápida direto na data selecionada e confirmação com registro da data efetiva.
+- **Acervo e Dossiê por Departamento (`Acervo & Setores`):** visão consolidada por setor (itens do setor no TI, equipamentos da TI com o setor, agendamentos e histórico completo com **Dossiê PDF**) + catálogo opcional de equipamentos recorrentes.
+- **PWA offline-first, PDFs, auditoria e backups (`Configurações`):**
+  - Cache local `IndexedDB` (Dexie v3), fila offline por usuário e resolução de conflitos.
+  - Comprovantes individuais e relatórios imprimíveis em PDF com assinatura e logotipo institucional.
+  - Tema claro/escuro/sistema acessível, trilha imutável em `audit_logs`, exportação CSV e backup/restauração atômica `.db`.
 
 ---
 
@@ -32,13 +37,13 @@ Os pacotes prontos ficam na aba **[Releases](https://github.com/WiltonGabriel/tw
 
 ### 1. Linux com Docker (recomendado)
 
-1. Baixe o arquivo `docker-compose.yml` do Release (ou crie uma pasta com ele) e inicie:
+1. Baixe o arquivo `docker-compose.yml` do Release (ou clone o repositório) e inicie:
 
 ```bash
 docker compose up -d
 ```
 
-2. Acesse no navegador **`http://<IP-DO-SERVIDOR>:3333`** e faça a configuração inicial (ou importe um backup `.db`).
+2. Acesse no navegador **`http://<IP-DO-SERVIDOR>:3333`** e crie a primeira conta da equipe (ou importe um backup `.db`).
 3. Para atualizar depois sem perder dados: `docker compose pull && docker compose up -d`.
 
 > Para instalar o PWA em celulares via rede local, o `docker-compose.yml` também inclui HTTPS pronto via Caddy (`docker compose --profile https up -d`). Veja detalhes em [docs/DEPLOY.md](docs/DEPLOY.md).
@@ -67,7 +72,6 @@ powershell -ExecutionPolicy Bypass -File .\instalar-servico.ps1
 
 - Programa instalado em `C:\Program Files\twCIN` e dados/backups isolados em `C:\ProgramData\twCIN`.
 - Adicione `-OpenFirewall` se quiser liberar automaticamente a porta TCP `3333` na rede privada/domínio.
-- Para atualizar no futuro sem perder o banco, extraia o novo `.zip` e rode `instalar-servico.ps1` novamente.
 
 ---
 
@@ -93,6 +97,14 @@ No Windows PowerShell com bloqueio de scripts `.ps1`, execute `npm.cmd run dev` 
 - **Frontend dev:** `http://localhost:5173`
 - **Backend API:** `http://localhost:3333`
 
+### Fluxo saudável de contribuição com Git
+
+1. **Nunca trabalhe nem faça push direto em `main`.**
+2. Crie sempre uma branch específica (`feat/...`, `fix/...`, `refactor/...`, `docs/...`) a partir de `main`.
+3. Faça commits pequenos e semânticos, rode todas as verificações abaixo e só então envie o `git push` e abra o Pull Request.
+
+Veja detalhes completos em [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) e [.agents.md](.agents.md).
+
 ### Testes, validação e empacotamento
 
 ```bash
@@ -113,40 +125,44 @@ npm run package:win
 npm run package:linux
 ```
 
-### Publicando um novo Release
-
-1. Atualize a versão e o [CHANGELOG.md](CHANGELOG.md) (ex.: `npm run version:sync -- 1.0.0`).
-2. Envie o commit para `main`, crie e envie a tag:
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-O workflow `.github/workflows/release.yml` valida todos os testes, publica a imagem multi-arch no GHCR e anexa os pacotes de **Windows Server (`.zip`)** e **Linux (`.tar.gz`)** com `SHA256SUMS.txt` automaticamente no GitHub Release.
-
 ---
 
-## Estrutura do projeto
+## Estrutura modular do projeto
+
+O projeto segue rigorosamente o Princípio de Responsabilidade Única (SRP), organizado por domínio:
 
 ```text
 twCIN/
-├── backend/              # API Fastify, migrations SQLite, auth, backup, sync e testes
-├── frontend/             # React 19 + TypeScript + Tailwind + Vite PWA
-├── deploy/               # Scripts de execução e serviço (Windows Server, Linux, Caddy)
-├── docs/                 # Referência da API e Guia de Implantação
-├── scripts/              # Dev runner, versionamento, empacotador e teste E2E
-├── Dockerfile            # Imagem Docker multi-stage não-root com healthcheck
-├── docker-compose.yml    # Stack pronta com volume persistente e HTTPS opcional
-└── CHANGELOG.md          # Histórico de versões e notas de release
+├── backend/src/
+│   ├── config/, security/    # Env, auth JWT/HttpOnly, senha scrypt, audit_logs
+│   ├── db/migrations/        # Esquema-base idempotente e migrações versionadas
+│   ├── routes/, schemas/     # Rotas Fastify finas e contratos Zod por entidade
+│   └── services/
+│       ├── catalogs/         # Equipamentos, setores, locais e sugestões
+│       └── movements/        # Queries, mutações, ciclo de vida e eventos
+├── frontend/src/
+│   ├── components/           # Subpastas por domínio: layout, common, movements,
+│   │                         # painel, movimentacoes, calendar, acervo, pdf, settings
+│   ├── hooks/sync/           # Estado offline-first e ações por entidade (Dexie v3)
+│   ├── offline/, pages/      # Banco IndexedDB, sync engine e páginas enxutas
+│   └── styles/, theme/       # Tokens claro/escuro, layout responsivo e overlays
+├── deploy/                   # Scripts de execução e serviço (Windows Server, Linux, Caddy)
+├── docs/                     # Arquitetura, API, Implantação e Guia de Contribuição
+├── scripts/                  # Dev runner, versionamento, empacotador e teste E2E
+├── .agents.md                # Guia técnico e invariantes para agentes de IA
+├── CHANGELOG.md              # Histórico de versões e mudanças em desenvolvimento
+├── Dockerfile                # Imagem Docker multi-stage não-root com healthcheck
+└── docker-compose.yml        # Stack pronta com volume persistente e HTTPS opcional
 ```
 
-## Onde obter ajuda
+## Documentação
 
-- **Guia de Implantação (Docker, Windows Server e Linux):** [docs/DEPLOY.md](docs/DEPLOY.md)
+- **Arquitetura do Sistema (Desenvolvedores):** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Guia para Agentes de IA:** [.agents.md](.agents.md)
 - **Referência da API:** [docs/API.md](docs/API.md)
-- **Notas de versão:** [CHANGELOG.md](CHANGELOG.md)
-- **Diretrizes de contribuição:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Guia de Implantação (Docker, Windows Server e Linux):** [docs/DEPLOY.md](docs/DEPLOY.md)
+- **Diretrizes de Contribuição e Git Workflow:** [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)
+- **Notas de Versão:** [CHANGELOG.md](CHANGELOG.md)
 
 ## Mantenedores e licença
 

@@ -25,7 +25,7 @@ docker compose up -d
 > Se estiver no repositório clonado e quiser compilar localmente antes de existir imagem no registry, execute `docker compose up -d --build`.
 
 2. Acesse no navegador: **`http://<IP-DO-SERVIDOR>:3333`**.
-3. O primeiro acesso exibirá o assistente para criar a conta de administrador ou importar um backup `.db`.
+3. O primeiro acesso exibirá o assistente para criar a primeira conta da equipe de TI ou importar um backup `.db`.
 
 ### Boas práticas já configuradas no `docker-compose.yml`
 
@@ -41,7 +41,7 @@ docker compose pull
 docker compose up -d
 ```
 
-As migrações do SQLite rodam automaticamente na inicialização.
+As migrações do SQLite (incluindo a evolução v3 → v4) rodam automaticamente na inicialização de forma idempotente e preservam 100% dos registros existentes.
 
 ### Habilitando HTTPS interno para instalar PWA em celulares
 
@@ -96,8 +96,8 @@ powershell -ExecutionPolicy Bypass -File .\instalar-servico.ps1
 Baixe **`twcin-vX.Y.Z-linux-x64.tar.gz`** nos Releases e extraia:
 
 ```bash
-tar -xzf twcin-v1.0.0-linux-x64.tar.gz
-cd twcin-v1.0.0-linux-x64
+tar -xzf twcin-vX.Y.Z-linux-x64.tar.gz
+cd twcin-vX.Y.Z-linux-x64
 ```
 
 - **Teste rápido:** `./iniciar-twcin.sh`
@@ -109,7 +109,7 @@ cd twcin-v1.0.0-linux-x64
 
 ## 4. Variáveis de ambiente principais
 
-Consulte [backend/.env.example](../backend/.env.example) (copiado como `data/twcin.env` / `C:\ProgramData\twCIN\twcin.env` nos pacotes):
+Consulte [`backend/.env.example`](../backend/.env.example) (copiado como `data/twcin.env` / `C:\ProgramData\twCIN\twcin.env` nos pacotes):
 
 | Variável | Padrão | Descrição |
 | :--- | :--- | :--- |
