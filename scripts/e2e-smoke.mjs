@@ -233,13 +233,35 @@ try {
   await new Promise((r) => setTimeout(r, 80));
   await cdp.eval(`document.querySelector('form button[type="submit"]').click()`);
 
-  // 4. Valida carregamento do AppShell após login + navegação para Equipamentos e Por Setor
-  await cdp.waitFor(`document.body.innerText.includes('Admin E2E') && document.body.innerText.includes('Por Setor')`);
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Equipamentos')).click()`);
-  await cdp.waitFor(`document.body.innerText.includes('Devolvidos ao dono')`);
+  // 4. Valida carregamento do AppShell após login, registro rápido de Entrada, gaveta e navegação
+  await cdp.waitFor(`document.body.innerText.includes('Admin E2E') && document.body.innerText.includes('Calendário')`);
+  await cdp.eval(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Nova movimentação')).click()`);
+  await cdp.waitFor(`document.querySelector('dialog[open]')`);
+  await cdp.eval(`(() => {
+    const setVal = (el, val) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const dlg = document.querySelector('dialog[open]');
+    const inputs = dlg.querySelectorAll('input[type="text"], input:not([type])');
+    setVal(inputs[0], 'PC Sala 09 E2E');
+    const reasonBtn = Array.from(dlg.querySelectorAll('button')).find(b => b.textContent.includes('Problema em sala de aula'));
+    if (reasonBtn) reasonBtn.click();
+  })()`);
+  await new Promise((r) => setTimeout(r, 80));
+  await cdp.eval(`document.querySelector('dialog[open] button[type="submit"]').click()`);
+  await cdp.waitFor(`document.body.textContent.includes('PC Sala 09 E2E') && document.body.textContent.includes('Trajetória e atualizações')`);
+  await cdp.eval(`document.querySelector('dialog.tw-drawer button[aria-label="Fechar detalhes"]').click()`);
 
-  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Por Setor')).click()`);
-  await cdp.waitFor(`document.body.innerText.includes('Por Setor (Dossiê)')`);
+  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Movimentações')).click()`);
+  await cdp.waitFor(`document.body.textContent.includes('PC Sala 09 E2E')`);
+
+  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Calendário')).click()`);
+  await cdp.waitFor(`document.body.textContent.includes('Calendário operacional')`);
+
+  await cdp.eval(`Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Acervo & Setores')).click()`);
+  await cdp.waitFor(`document.body.textContent.includes('Do setor atualmente no TI')`);
 
   assert.equal(cdp.errors.length, 0, `Erros JS inesperados no navegador: ${cdp.errors.join("; ")}`);
 

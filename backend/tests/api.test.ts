@@ -3,10 +3,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, it } from "node:test";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import type { EnvConfig } from "../src/config/env.js";
+import { runMigrations } from "../src/db/migrations/index.js";
 import { runScheduledBackup } from "../src/services/backup.service.js";
 
 function createTestEnv(overrides?: Partial<EnvConfig>): EnvConfig {
@@ -227,19 +229,19 @@ describe("twCIN API", () => {
     assert.equal(eq.received_from, "Ana");
     assert.equal(eq.created_by_name, "Técnico Um");
 
-    // Cria movimentação vinculada ao equipamento (exigindo install_location)
-    const missingLocRes = await app.inject({
+    // Rejeita item sem nome/identificação (local de instalação agora é opcional).
+    const missingNameRes = await app.inject({
       method: "POST",
       url: "/api/movements",
       headers: { cookie },
       payload: {
+        movement_type: "saida",
         equipment_id: eq.id,
-        equipment_name: eq.name,
-        sector_name: "Recepção",
-        install_location: ""
+        equipment_name: "",
+        destination_name: "Recepção"
       }
     });
-    assert.equal(missingLocRes.statusCode, 400);
+    assert.equal(missingNameRes.statusCode, 400);
 
     // Equipamento em manutenção não pode sair (decisão de produto).
     const blockedMovRes = await app.inject({
@@ -247,6 +249,7 @@ describe("twCIN API", () => {
       url: "/api/movements",
       headers: { cookie },
       payload: {
+        movement_type: "saida",
         equipment_id: eq.id,
         equipment_name: eq.name,
         sector_name: "Recepção",
@@ -273,6 +276,7 @@ describe("twCIN API", () => {
       url: "/api/movements",
       headers: { cookie },
       payload: {
+        movement_type: "saida",
         equipment_id: eq.id,
         equipment_name: eq.name,
         sector_name: "Recepção",
@@ -566,7 +570,12 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     return { status: res.statusCode, body: res.json() };
   }
 
-  const baseMovement = { equipment_name: "Mouse USB", sector_name: "RH", install_location: "Sala 1" };
+  const baseMovement = {
+    movement_type: "saida",
+    equipment_name: "Mouse USB",
+    sector_name: "RH",
+    install_location: "Sala 1"
+  };
 
   afterEach(async () => {
     if (app) {
@@ -606,21 +615,25 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     assert.equal(semData.status, 400);
 
     const emprestimo = (await call("POST", "/api/movements", { ...baseMovement, equipment_name: "Teclado" })).body.item;
-    const fixoEmEmprestimo = await call("PATCH", `/api/movements/${emprestimo.id}`, {
-      status: "fixo",
-      movement_type: "emprestimo"
+    const etapaDeEntradaEmSaida = await call("PATCH", `/api/movements/${emprestimo.id}`, {
+      status: "em_manutencao",
+      movement_type: "saida"
     });
-    assert.equal(fixoEmEmprestimo.status, 400);
+    assert.equal(etapaDeEntradaEmSaida.status, 400);
 
     const dataSemDevolucao = await call("PATCH", `/api/movements/${emprestimo.id}`, {
       returned_at: "2030-01-01T00:00:00.000Z"
     });
     assert.equal(dataSemDevolucao.status, 400);
 
-    // Trocar o tipo continua ajustando o status automaticamente (comportamento existente).
-    const virouFixo = await call("PATCH", `/api/movements/${emprestimo.id}`, { movement_type: "instalacao_fixa" });
+    // Trocar o tipo legado (instalacao_fixa) ajusta is_permanent = true e mantém status em_uso.
+    const virouFixo = await call("PATCH", `/api/movements/${emprestimo.id}`, {
+      movement_type: "instalacao_fixa",
+      is_permanent: true
+    });
     assert.equal(virouFixo.status, 200);
-    assert.equal(virouFixo.body.item.status, "fixo");
+    assert.equal(virouFixo.body.item.status, "em_uso");
+    assert.equal(virouFixo.body.item.is_permanent, 1);
   });
 
   it("responde 400 (e não 500) para setor ou equipamento inexistente", async () => {
@@ -690,7 +703,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     const lote = await call("POST", "/api/sync", {
       operations: [
         { op_id: "ok", type: "sector.create", payload: { name: "Financeiro" } },
-        { op_id: "ruim", type: "movement.create", payload: { equipment_name: "X", sector_name: "Y", install_location: "" } }
+        { op_id: "ruim", type: "movement.create", payload: { equipment_name: "", sector_name: "Y" } }
       ]
     });
     assert.equal(lote.status, 200);
@@ -747,7 +760,7 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     const desativar = await call("PATCH", `/api/catalogs/equipments/${eq.id}`, { active: false });
     assert.equal(desativar.status, 409);
 
-    await call("PATCH", `/api/movements/${mov.id}`, { movement_type: "instalacao_fixa" });
+    await call("PATCH", `/api/movements/${mov.id}`, { is_permanent: true });
     assert.equal(await situacao(), "em_uso");
 
     // Desfazer a instalação fixa devolve o equipamento.
@@ -983,53 +996,54 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     );
   });
 
-  it("separa permissões de admin e tecnico e protege o último admin ativo", async () => {
+  it("concede acesso igualitário à equipe de TI e impede desativar a si mesmo ou o último usuário ativo", async () => {
     await setup();
 
     const me = await call("GET", "/api/auth/me");
-    assert.equal(me.body.user.role, "admin");
-
-    const createTech = await call("POST", "/api/users", {
-      full_name: "Técnico Campo",
-      username: "campo1",
-      password: "senha-campo-2026",
+    const createColleague = await call("POST", "/api/users", {
+      full_name: "Colega TI",
+      username: "colega1",
+      password: "senha-colega-2026",
       must_change_password: false
     });
-    assert.equal(createTech.status, 201);
-    assert.equal(createTech.body.item.role, "tecnico");
-    const techId = createTech.body.item.id;
+    assert.equal(createColleague.status, 201);
+    const colleagueId = createColleague.body.item.id;
 
-    // Não pode rebaixar o único admin ativo (ou a si mesmo).
-    const selfDemote = await call("PATCH", `/api/users/${me.body.user.id}`, { role: "tecnico" });
-    assert.equal(selfDemote.status, 400);
+    // Não pode desativar a própria conta logada.
+    const selfDisable = await call("PATCH", `/api/users/${me.body.user.id}`, { active: false });
+    assert.equal(selfDisable.status, 400);
 
-    const techLogin = await app!.inject({
+    const colleagueLogin = await app!.inject({
       method: "POST",
       url: "/api/auth/login",
-      payload: { username: "campo1", password: "senha-campo-2026" }
+      payload: { username: "colega1", password: "senha-colega-2026" }
     });
-    const techCookie = extractCookie(techLogin.headers["set-cookie"]);
+    const colleagueCookie = extractCookie(colleagueLogin.headers["set-cookie"]);
 
-    // Técnico pode operar equipamentos e movimentações.
-    const eqRes = await app!.inject({
+    // Segundo integrante tem acesso total igualitário (equipe, configurações e backup).
+    const settingsRes = await app!.inject({
+      method: "PATCH",
+      url: "/api/settings",
+      headers: { cookie: colleagueCookie },
+      payload: { org_name: "TI Colégio Isaac Newton" }
+    });
+    assert.equal(settingsRes.statusCode, 200);
+
+    const backupRes = await app!.inject({
       method: "POST",
-      url: "/api/catalogs/equipments",
-      headers: { cookie: techCookie },
-      payload: { name: "Cabo HDMI" }
+      url: "/api/backup",
+      headers: { cookie: colleagueCookie },
+      payload: { password: "senha-colega-2026" }
     });
-    assert.equal(eqRes.statusCode, 201);
+    assert.equal(backupRes.statusCode, 200);
 
-    // Técnico recebe 403 em rotas administrativas.
-    for (const [method, url, payload] of [
-      ["POST", "/api/users", { full_name: "X", username: "xuser", password: "password-123" }],
-      ["PATCH", `/api/users/${techId}`, { full_name: "Y" }],
-      ["POST", `/api/users/${techId}/revoke-sessions`, {}],
-      ["PATCH", "/api/settings", { org_name: "Outro" }],
-      ["POST", "/api/backup", { password: "senha-campo-2026" }]
-    ] as const) {
-      const blocked = await app!.inject({ method, url, headers: { cookie: techCookie }, payload });
-      assert.equal(blocked.statusCode, 403, `${method} ${url}`);
-    }
+    const renameRes = await app!.inject({
+      method: "PATCH",
+      url: `/api/users/${colleagueId}`,
+      headers: { cookie: colleagueCookie },
+      payload: { full_name: "Colega TI Atualizado" }
+    });
+    assert.equal(renameRes.statusCode, 200);
   });
 
   it("serve o frontend estático com fallback SPA quando serveFrontend=true", async () => {
@@ -1261,5 +1275,320 @@ describe("twCIN API — correções da auditoria (fase 1)", () => {
     } finally {
       fs.rmSync(tmpBackupDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("twCIN API — fluxo operacional v2", () => {
+  let app: FastifyInstance | null = null;
+  let cookie = "";
+
+  async function setup() {
+    const built = await buildApp({ env: createTestEnv(), globalRateLimitMax: 1000 });
+    app = built.app;
+    cookie = await loginAndCompleteFirstPassword(app, "tecnico1", "test-password-123", "tecnico1-nova-senha-2026");
+    return built;
+  }
+
+  async function call(method: "GET" | "POST" | "PATCH", url: string, payload?: unknown) {
+    const res = await app!.inject({ method, url, headers: { cookie }, payload: payload as any });
+    return { status: res.statusCode, body: res.json() };
+  }
+
+  afterEach(async () => {
+    if (app) {
+      await app.close();
+      app = null;
+    }
+  });
+
+  it("migra banco v3 legado (empréstimo, instalação fixa e terceiros) preservando 100% dos dados", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(`
+        CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+        INSERT INTO schema_migrations VALUES (1,'esquema-base','2026-01-01T00:00:00.000Z'),
+          (2,'perfis-usuario','2026-01-01T00:00:00.000Z'),
+          (3,'setor-origem-recebimento','2026-01-01T00:00:00.000Z');
+        CREATE TABLE users (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, full_name TEXT NOT NULL, username TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, role TEXT NOT NULL DEFAULT 'admin',
+          must_change_password INTEGER NOT NULL DEFAULT 0, token_version INTEGER NOT NULL DEFAULT 1,
+          last_login_at TEXT, password_changed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE catalog_sectors (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+          is_default INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE catalog_locations (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+          sector_id INTEGER, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+        );
+        CREATE TABLE catalog_equipments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, client_uuid TEXT, name TEXT NOT NULL, patrimony TEXT UNIQUE,
+          category TEXT NOT NULL DEFAULT '', ownership_type TEXT NOT NULL DEFAULT 'proprio_ti',
+          condition_status TEXT NOT NULL DEFAULT 'disponivel', origin_sector_id INTEGER,
+          origin TEXT NOT NULL DEFAULT '', received_from TEXT NOT NULL DEFAULT '', received_at TEXT,
+          reason TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
+          version INTEGER NOT NULL DEFAULT 1, created_by_id INTEGER, created_by_name TEXT NOT NULL DEFAULT '',
+          updated_by_id INTEGER, updated_by_name TEXT NOT NULL DEFAULT '',
+          owner_returned_at TEXT, owner_received_by TEXT NOT NULL DEFAULT '', owner_returned_by_name TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE movements (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, client_uuid TEXT NOT NULL UNIQUE, document_code TEXT NOT NULL UNIQUE,
+          movement_type TEXT NOT NULL DEFAULT 'emprestimo', equipment_id INTEGER, equipment_name TEXT NOT NULL,
+          patrimony TEXT NOT NULL DEFAULT '', sector_id INTEGER, sector_name TEXT NOT NULL,
+          install_location TEXT NOT NULL DEFAULT '', received_by TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'ativo', version INTEGER NOT NULL DEFAULT 1,
+          out_at TEXT NOT NULL, due_at TEXT, returned_at TEXT,
+          registered_by_id INTEGER, registered_by_name TEXT NOT NULL,
+          returned_to_id INTEGER, returned_to_name TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE audit_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, user_name TEXT NOT NULL,
+          action TEXT NOT NULL, entity TEXT NOT NULL, entity_id INTEGER, summary TEXT NOT NULL,
+          before_json TEXT, after_json TEXT, ip_address TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+        );
+        CREATE TABLE revoked_sessions (jti TEXT PRIMARY KEY, expires_at TEXT NOT NULL);
+
+        INSERT INTO users (full_name, username, password_hash, created_at, updated_at)
+        VALUES ('Técnico A', 'teca', 'hash', '2026-01-01T10:00:00.000Z', '2026-01-01T10:00:00.000Z');
+        INSERT INTO catalog_sectors (name, created_at, updated_at)
+        VALUES ('Recursos Didáticos', '2026-01-01T10:00:00.000Z', '2026-01-01T10:00:00.000Z');
+        INSERT INTO catalog_equipments (
+          client_uuid, name, ownership_type, condition_status, origin_sector_id, origin, received_from,
+          received_at, reason, created_by_id, created_by_name, created_at, updated_at
+        ) VALUES (
+          '11111111-1111-4111-8111-111111111111', 'PC Sala 04', 'terceiro', 'manutencao', 1,
+          'Recursos Didáticos', 'Carlos', '2026-02-01T08:00:00.000Z', 'Não liga', 1, 'Técnico A',
+          '2026-02-01T08:00:00.000Z', '2026-02-01T08:00:00.000Z'
+        );
+        INSERT INTO movements (
+          client_uuid, document_code, movement_type, equipment_name, sector_id, sector_name,
+          install_location, received_by, status, out_at, returned_at, registered_by_id, registered_by_name,
+          created_at, updated_at
+        ) VALUES
+          ('22222222-2222-4222-8222-222222222222', 'MOV-0001', 'emprestimo', 'Projetor A', 1, 'Recursos Didáticos',
+           'Sala 2', 'Ana', 'ativo', '2026-02-02T09:00:00.000Z', NULL, 1, 'Técnico A', '2026-02-02T09:00:00.000Z', '2026-02-02T09:00:00.000Z'),
+          ('33333333-3333-4333-8333-333333333333', 'MOV-0002', 'instalacao_fixa', 'Switch B', 1, 'Recursos Didáticos',
+           'Rack', 'Ana', 'fixo', '2026-02-03T09:00:00.000Z', NULL, 1, 'Técnico A', '2026-02-03T09:00:00.000Z', '2026-02-03T09:00:00.000Z');
+      `);
+
+      runMigrations(db);
+
+      const m1 = db.prepare("SELECT * FROM movements WHERE document_code = 'MOV-0001'").get() as any;
+      assert.equal(m1.movement_type, "saida");
+      assert.equal(m1.is_permanent, 0);
+      assert.equal(m1.status, "em_uso");
+      assert.equal(m1.destination_name, "Recursos Didáticos");
+
+      const m2 = db.prepare("SELECT * FROM movements WHERE document_code = 'MOV-0002'").get() as any;
+      assert.equal(m2.movement_type, "saida");
+      assert.equal(m2.is_permanent, 1);
+      assert.equal(m2.status, "em_uso");
+
+      const m3 = db.prepare("SELECT * FROM movements WHERE equipment_name = 'PC Sala 04'").get() as any;
+      assert.ok(m3, "equipamento de terceiro migrado para entrada no TI");
+      assert.equal(m3.movement_type, "entrada");
+      assert.equal(m3.status, "em_manutencao");
+      assert.equal(m3.origin_name, "Recursos Didáticos");
+      assert.equal(m3.reason, "Não liga");
+
+      const eventCount = (db.prepare("SELECT COUNT(*) c FROM movement_events").get() as { c: number }).c;
+      assert.equal(eventCount, 3);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("executa ciclo completo de Entrada sem cadastro prévio, etapas, nota, devolução e encaminhamento vinculado", async () => {
+    await setup();
+
+    // Entrada sem equipment_id nem patrimônio
+    const createRes = await call("POST", "/api/movements", {
+      movement_type: "entrada",
+      equipment_name: "Computador Sala 203",
+      category: "Computador",
+      origin_name: "Recursos Didáticos",
+      origin_location: "Sala 203",
+      contact_person: "Marcos",
+      reason: "Sem sinal de vídeo em aula"
+    });
+    assert.equal(createRes.status, 201);
+    const mov = createRes.body.item;
+    assert.equal(mov.movement_type, "entrada");
+    assert.equal(mov.status, "recebido");
+    assert.equal(mov.equipment_id, null);
+    assert.equal(mov.destination_name, "Setor de TI");
+
+    // Evolui etapas na mesma movimentação
+    const ev1 = await call("POST", `/api/movements/${mov.id}/events`, {
+      status: "em_manutencao",
+      note: "Memória RAM oxidada; efetuada limpeza",
+      expected_version: mov.version
+    });
+    assert.equal(ev1.status, 200);
+    assert.equal(ev1.body.item.status, "em_manutencao");
+
+    const ev2 = await call("POST", `/api/movements/${mov.id}/events`, {
+      status: "pronto",
+      note: "Testado 30 min em bancada",
+      expected_version: ev1.body.item.version
+    });
+    assert.equal(ev2.status, 200);
+    assert.equal(ev2.body.item.status, "pronto");
+
+    // Devolução para o departamento de origem
+    const completeRes = await call("POST", `/api/movements/${mov.id}/complete`, {
+      outcome: "devolvido",
+      return_person: "Marcos",
+      return_destination: "Recursos Didáticos",
+      note: "Entregue funcionando",
+      expected_version: ev2.body.item.version
+    });
+    assert.equal(completeRes.status, 200);
+    assert.equal(completeRes.body.item.status, "devolvido");
+    assert.equal(completeRes.body.item.return_person, "Marcos");
+
+    const detail = await call("GET", `/api/movements/${mov.id}`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.events.length, 4);
+
+    // Nova entrada + encaminhamento criando movimentação filha vinculada
+    const ent2 = (
+      await call("POST", "/api/movements", {
+        movement_type: "entrada",
+        equipment_name: "Projetor Epson X49",
+        patrimony: "PAT-550",
+        origin_name: "Coordenação",
+        reason: "Lâmpada queimada"
+      })
+    ).body.item;
+
+    const fwdRes = await call("POST", `/api/movements/${ent2.id}/complete`, {
+      outcome: "encaminhado",
+      return_destination: "Assistência Externa",
+      note: "Enviado para troca de lâmpada",
+      followup: {
+        movement_type: "transferencia",
+        equipment_name: ent2.equipment_name,
+        patrimony: ent2.patrimony,
+        origin_name: "Setor de TI",
+        destination_name: "Assistência Externa",
+        reason: "Orçamento de lâmpada"
+      }
+    });
+    assert.equal(fwdRes.status, 200);
+    assert.equal(fwdRes.body.item.status, "encaminhado");
+    assert.ok(fwdRes.body.followup);
+    assert.equal(fwdRes.body.followup.parent_movement_id, ent2.id);
+
+    const ent2Detail = await call("GET", `/api/movements/${ent2.id}`);
+    assert.equal(ent2Detail.body.related_movements.length, 1);
+    assert.equal(ent2Detail.body.related_movements[0].id, fwdRes.body.followup.id);
+  });
+
+  it("suporta agendamentos, reagendamento, confirmação com data efetiva distinta, cancelamento, transferências e filtros", async () => {
+    await setup();
+
+    // Agendamento futuro
+    const sched = (
+      await call("POST", "/api/movements", {
+        movement_type: "saida",
+        equipment_name: "Caixa de Som Auditório",
+        destination_name: "Eventos",
+        reason: "Formatura",
+        status: "agendado",
+        scheduled_at: "2026-12-20T09:00:00.000Z"
+      })
+    ).body.item;
+    assert.equal(sched.status, "agendado");
+    assert.equal(sched.scheduled_at, "2026-12-20T09:00:00.000Z");
+
+    // Reagendamento
+    const resched = await call("PATCH", `/api/movements/${sched.id}`, {
+      scheduled_at: "2026-12-21T10:00:00.000Z",
+      out_at: "2026-12-21T10:00:00.000Z",
+      event_note: "Evento adiado 1 dia"
+    });
+    assert.equal(resched.status, 200);
+    assert.equal(resched.body.item.scheduled_at, "2026-12-21T10:00:00.000Z");
+
+    // Confirmação com data efetiva diferente da prevista
+    const confirmed = await call("POST", `/api/movements/${sched.id}/confirm`, {
+      occurred_at: "2026-12-22T08:30:00.000Z",
+      contact_person: "Júlia",
+      note: "Retirado no dia seguinte"
+    });
+    assert.equal(confirmed.status, 200);
+    assert.equal(confirmed.body.item.status, "em_uso");
+    assert.equal(confirmed.body.item.scheduled_at, "2026-12-21T10:00:00.000Z");
+    assert.equal(confirmed.body.item.out_at, "2026-12-22T08:30:00.000Z");
+
+    // Agendamento cancelado
+    const toCancel = (
+      await call("POST", "/api/movements", {
+        movement_type: "entrada",
+        equipment_name: "Monitor Sala 5",
+        origin_name: "Secretaria",
+        status: "agendado",
+        scheduled_at: "2026-12-25T14:00:00.000Z"
+      })
+    ).body.item;
+    const cancelled = await call("POST", `/api/movements/${toCancel.id}/complete`, {
+      outcome: "cancelado",
+      cancel_reason: "Problema resolvido reiniciando"
+    });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.item.status, "cancelado");
+
+    // Transferência direta sem inventário prévio
+    const transfer = await call("POST", "/api/movements", {
+      movement_type: "transferencia",
+      equipment_name: "Impressora Laser HP",
+      serial_number: "SN-998877",
+      origin_name: "Secretaria",
+      destination_name: "Financeiro",
+      reason: "Remanejamento definitivo"
+    });
+    assert.equal(transfer.status, 201);
+    assert.equal(transfer.body.item.status, "concluido");
+
+    // Filtros por tipo, motivo e número de série
+    const bySerial = await call("GET", "/api/movements?includeFinished=true&search=SN-998877");
+    assert.equal(bySerial.body.items.length, 1);
+    assert.equal(bySerial.body.items[0].movement_type, "transferencia");
+
+    const byReason = await call("GET", "/api/movements?includeFinished=true&search=Formatura");
+    assert.equal(byReason.body.items.length, 1);
+    assert.equal(byReason.body.items[0].id, sched.id);
+
+    // Sync batch com movement.confirm, movement.add_event, movement.complete e snapshot com movement_events
+    const entSync = (
+      await call("POST", "/api/movements", {
+        movement_type: "entrada",
+        equipment_name: "Notebook Sync",
+        origin_name: "Biblioteca",
+        status: "agendado",
+        scheduled_at: "2026-12-28T09:00:00.000Z"
+      })
+    ).body.item;
+    const syncRes = await call("POST", "/api/sync", {
+      operations: [
+        { op_id: "c1", type: "movement.confirm", entity_id: entSync.id, payload: { occurred_at: "2026-12-28T10:00:00.000Z" } },
+        { op_id: "e1", type: "movement.add_event", entity_id: entSync.id, payload: { status: "em_analise", note: "Verificando SSD" } },
+        { op_id: "f1", type: "movement.complete", entity_id: entSync.id, payload: { outcome: "devolvido", completed_at: "2026-12-28T15:00:00.000Z", return_person: "Bia" } }
+      ]
+    });
+    assert.equal(syncRes.status, 200);
+    assert.deepEqual(
+      syncRes.body.results.map((r: { status: string }) => r.status),
+      ["applied", "applied", "applied"]
+    );
+    assert.ok(Array.isArray(syncRes.body.snapshot.movement_events));
+    assert.ok(syncRes.body.snapshot.movement_events.some((ev: { movement_id: number }) => ev.movement_id === entSync.id));
   });
 });
