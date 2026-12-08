@@ -63,9 +63,9 @@ Antes de enviar sua branch ou abrir um Pull Request, garanta que todas as valida
 
 ```bash
 npm run typecheck
-npm test
+npm test              # Backend (API + SQLite) e Frontend (Testing Library + user-event + Dexie)
 npm run build
-npm run test:e2e   # requer Google Chrome, Chromium ou Edge instalado
+npm run test:e2e      # E2E no Chrome via playwright-core + axe-core (ou `npm run test:all` para rodar tudo)
 ```
 
 ---

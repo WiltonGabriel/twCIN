@@ -99,11 +99,14 @@ No Windows PowerShell com bloqueio de scripts `.ps1`, execute `npm.cmd run dev` 
 ### Testes, validação e empacotamento
 
 ```bash
-npm run typecheck    # Verificação de tipos (backend e frontend)
-npm test             # Testes unitários e de integração (API SQLite + React + offline)
-npm run build        # Build de produção (backend + frontend PWA)
-npm run test:e2e     # Teste E2E no Chrome real + auditoria WCAG 2.1 AA (axe-core)
-npm run package:win  # Pacote portátil/serviço Windows em release/
+npm run typecheck     # Verificação de tipos (backend e frontend)
+npm test              # Backend + Frontend (API, SQLite v7 e testes de UI com React Testing Library + user-event)
+npm run test:backend  # Apenas suítes do backend (API + SQLite/Integridade)
+npm run test:frontend # Apenas suítes do frontend (UI modular + Dexie offline)
+npm run build         # Build de produção (backend + frontend PWA)
+npm run test:e2e      # E2E modular no Chrome real via playwright-core (inclui offline->online e axe-core WCAG 2.1 AA)
+npm run test:all      # Executa typecheck, test, build e test:e2e em sequência
+npm run package:win   # Pacote portátil/serviço Windows em release/
 npm run package:linux
 ```
 
@@ -131,7 +134,7 @@ twCIN/
 │   └── styles/, theme/       # Tokens claro/escuro/acento, densidade compacta e overlays
 ├── deploy/                   # Scripts de execução e serviço (Windows Server, Linux, Caddy)
 ├── docs/                     # Arquitetura, API, Implantação e Guia de Contribuição
-├── scripts/                  # Dev runner, versionamento, empacotador e teste E2E (Chrome + axe-core)
+├── scripts/                  # Dev runner, versionamento, empacotador e E2E modular (scripts/e2e/ com playwright-core + axe-core)
 ├── .agents.md                # Guia técnico e invariantes para agentes de IA
 ├── CHANGELOG.md              # Histórico de versões e notas de release
 ├── Dockerfile                # Imagem Docker multi-stage não-root com healthcheck

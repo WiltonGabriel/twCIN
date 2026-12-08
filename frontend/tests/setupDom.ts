@@ -5,7 +5,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "http://localhost/"
 });
 
-const win = dom.window as unknown as Record<string, unknown>;
+const win = dom.window;
 const g = globalThis as Record<string, unknown>;
 
 const assignProp = (key: string, value: unknown) => {
@@ -18,31 +18,62 @@ const assignProp = (key: string, value: unknown) => {
 
 assignProp("React", React);
 
-assignProp("window", dom.window);
-assignProp("document", dom.window.document);
-assignProp("navigator", dom.window.navigator);
-assignProp("localStorage", dom.window.localStorage);
-assignProp("HTMLElement", dom.window.HTMLElement);
-assignProp("HTMLInputElement", dom.window.HTMLInputElement);
-assignProp("HTMLTextAreaElement", dom.window.HTMLTextAreaElement);
-assignProp("HTMLSelectElement", dom.window.HTMLSelectElement);
-assignProp("HTMLButtonElement", dom.window.HTMLButtonElement);
-assignProp("HTMLFormElement", dom.window.HTMLFormElement);
-assignProp("HTMLDialogElement", dom.window.HTMLDialogElement);
-assignProp("Element", dom.window.Element);
-assignProp("Node", dom.window.Node);
-assignProp("Event", dom.window.Event);
-assignProp("CustomEvent", dom.window.CustomEvent);
-assignProp("MouseEvent", dom.window.MouseEvent);
-assignProp("KeyboardEvent", dom.window.KeyboardEvent);
-assignProp("getComputedStyle", dom.window.getComputedStyle.bind(dom.window));
+assignProp("window", win);
+assignProp("document", win.document);
+assignProp("navigator", win.navigator);
+assignProp("localStorage", win.localStorage);
+assignProp("HTMLElement", win.HTMLElement);
+assignProp("HTMLInputElement", win.HTMLInputElement);
+assignProp("HTMLTextAreaElement", win.HTMLTextAreaElement);
+assignProp("HTMLSelectElement", win.HTMLSelectElement);
+assignProp("HTMLButtonElement", win.HTMLButtonElement);
+assignProp("HTMLFormElement", win.HTMLFormElement);
+assignProp("HTMLDialogElement", win.HTMLDialogElement);
+assignProp("Element", win.Element);
+assignProp("Node", win.Node);
+assignProp("Event", win.Event);
+assignProp("CustomEvent", win.CustomEvent);
+assignProp("MouseEvent", win.MouseEvent);
+assignProp("KeyboardEvent", win.KeyboardEvent);
+assignProp("FocusEvent", win.FocusEvent);
+assignProp("InputEvent", win.InputEvent);
+assignProp("MutationObserver", win.MutationObserver);
+assignProp("getComputedStyle", win.getComputedStyle.bind(win));
+
+if (typeof g.PointerEvent === "undefined") {
+  assignProp("PointerEvent", (win as unknown as { PointerEvent?: unknown }).PointerEvent ?? win.MouseEvent);
+}
+
+if (typeof win.matchMedia !== "function") {
+  win.matchMedia = (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false
+  });
+}
+
+if (typeof g.ResizeObserver === "undefined") {
+  assignProp(
+    "ResizeObserver",
+    class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+}
 
 if (typeof g.requestAnimationFrame !== "function") {
   assignProp("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
   assignProp("cancelAnimationFrame", (id: number) => clearTimeout(id));
 }
 
-const dialogProto = dom.window.HTMLDialogElement.prototype as HTMLDialogElement & {
+const dialogProto = win.HTMLDialogElement.prototype as HTMLDialogElement & {
   showModal?: () => void;
   close?: (returnValue?: string) => void;
 };
@@ -59,9 +90,6 @@ if (typeof dialogProto.close !== "function") {
       this.returnValue = returnValue;
     }
     this.removeAttribute("open");
-    this.dispatchEvent(new dom.window.Event("close"));
+    this.dispatchEvent(new win.Event("close"));
   };
 }
-
-// Suprime aviso do React em testes com `act(...)` quando necessário.
-void win;
